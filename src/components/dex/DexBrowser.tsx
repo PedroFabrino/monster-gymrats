@@ -2,11 +2,16 @@
 
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
-import type { FlavorSeries } from "@/types/domain";
+import type { Flavor, FlavorSeries } from "@/types/domain";
 import { ChipRow } from "@/components/ui/Controls";
 import { ProgressRing } from "@/components/ui/Progress";
 import { MONSTER_FLAVORS } from "@/data/flavors";
-import { dexProgress, type DexProgress } from "@/domain/dex";
+import {
+  dexProgress,
+  isCanonicalMonsterFlavor,
+  type DexProgress,
+  type SeriesDexProgress,
+} from "@/domain/dex";
 import { useUi } from "@/state/UiProvider";
 import type { DexCellView } from "@/state/dex-selectors";
 import { DexGrid } from "./DexGrid";
@@ -21,14 +26,18 @@ interface DexBrowserProps {
   readonly cells: ReadonlyMap<string, DexCellView>;
   readonly clubId: string | null;
   readonly caption: string;
+  readonly overrideProgress?: DexProgress | undefined;
+  readonly seriesProgress?: readonly SeriesDexProgress[] | undefined;
 }
 
 function DexProgressCard({
   progress,
   caption,
+  seriesSummary,
 }: {
   readonly progress: DexProgress;
   readonly caption: string;
+  readonly seriesSummary: string | null;
 }) {
   return (
     <div className="card flex items-center gap-4 p-4">
@@ -42,7 +51,10 @@ function DexProgressCard({
           <span className="text-ink-faint"> / </span>
           <span className="metric">{progress.total}</span>
         </p>
-        <p className="mt-1 text-xs text-ink-muted">Monster Flavors • {progress.pct}% unlocked</p>
+        <p className="mt-1 text-xs text-ink-muted">
+          Monster Flavors • {progress.pct}% unlocked
+          {seriesSummary !== null && ` • ${seriesSummary}`}
+        </p>
       </div>
     </div>
   );
@@ -69,23 +81,61 @@ function DexSearchInput({
   );
 }
 
-export function DexBrowser({ cells, clubId, caption }: DexBrowserProps) {
+function filterDexFlavors(opts: {
+  readonly monsterCatalog: readonly Flavor[];
+  readonly cells: ReadonlyMap<string, DexCellView>;
+  readonly series: SeriesFilter;
+  readonly query: string;
+}): readonly Flavor[] {
+  const q = opts.query.trim().toLowerCase();
+  return opts.monsterCatalog.filter(
+    (f) =>
+      (opts.series === "All" || f.series === opts.series) &&
+      (q === "" || (opts.cells.has(f.id) && f.name.toLowerCase().includes(q))),
+  );
+}
+
+function seriesSummaryLabel(input: {
+  readonly monsterCatalog: readonly Flavor[];
+  readonly cells: ReadonlyMap<string, DexCellView>;
+  readonly series: SeriesFilter;
+  readonly serverSeries: readonly SeriesDexProgress[] | undefined;
+}): string | null {
+  if (input.series === "All") return null;
+  const fromServer = input.serverSeries?.find((entry) => entry.series === input.series);
+  const p =
+    fromServer ??
+    dexProgress(
+      input.cells,
+      input.monsterCatalog.filter((f) => f.series === input.series),
+    );
+  return `${input.series}: ${p.unlocked}/${p.total} (${p.pct}%)`;
+}
+
+export function DexBrowser({
+  cells,
+  clubId,
+  caption,
+  overrideProgress,
+  seriesProgress,
+}: DexBrowserProps) {
   const { openSheet } = useUi();
   const [query, setQuery] = useState("");
   const [series, setSeries] = useState<SeriesFilter>("All");
-  const progress = dexProgress(cells, MONSTER_FLAVORS);
-  const flavors = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return MONSTER_FLAVORS.filter(
-      (f) =>
-        (series === "All" || f.series === series) &&
-        (q === "" || (cells.has(f.id) && f.name.toLowerCase().includes(q))),
-    );
-  }, [query, series, cells]);
+  const monsterCatalog = useMemo(() => MONSTER_FLAVORS.filter(isCanonicalMonsterFlavor), []);
+  const progress = overrideProgress ?? dexProgress(cells, monsterCatalog);
+  const seriesSummary = useMemo(
+    () => seriesSummaryLabel({ monsterCatalog, cells, series, serverSeries: seriesProgress }),
+    [monsterCatalog, cells, series, seriesProgress],
+  );
+  const flavors = useMemo(
+    () => filterDexFlavors({ monsterCatalog, cells, series, query }),
+    [monsterCatalog, cells, series, query],
+  );
 
   return (
     <div className="flex flex-col gap-4">
-      <DexProgressCard progress={progress} caption={caption} />
+      <DexProgressCard progress={progress} caption={caption} seriesSummary={seriesSummary} />
       <DexSearchInput query={query} onChange={setQuery} />
       <ChipRow options={SERIES_OPTIONS} value={series} onChange={setSeries} />
       {flavors.length === 0 ? (

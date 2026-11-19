@@ -1,6 +1,6 @@
 import type { Challenge, CheckIn } from "@/types/domain";
 
-export function isCounted(checkIn: CheckIn): boolean {
+export function isCounted(checkIn: Pick<CheckIn, "status">): boolean {
   return checkIn.status !== "voided";
 }
 

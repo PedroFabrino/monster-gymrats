@@ -6,13 +6,17 @@ import { Wordmark } from "@/components/shell/TopBar";
 import { CanArt } from "@/components/ui/CanArt";
 import { Sheet } from "@/components/ui/Sheet";
 import { MONSTER_FLAVORS } from "@/data/flavors";
+import type { PersonalAnalyticsResponse } from "@/domain/analytics";
 import { dexProgress } from "@/domain/dex";
 import { localFlavorCounts, type FlavorCount } from "@/domain/stats";
+import type { AnalyticsLoadState } from "@/state/analytics-state";
 import { useAppState } from "@/state/AppStateProvider";
+import { useAuth } from "@/state/AuthProvider";
 import { myCrownIds, myDexCells } from "@/state/dex-selectors";
 import { useMe, useStreak } from "@/state/hooks";
 import { useUi } from "@/state/UiProvider";
 import { flavorById, myCheckIns } from "@/state/selectors";
+import { usePersonalAnalytics } from "@/state/useAnalytics";
 
 function TopFlavorsList({ top }: { readonly top: readonly FlavorCount[] }) {
   return (
@@ -23,7 +27,7 @@ function TopFlavorsList({ top }: { readonly top: readonly FlavorCount[] }) {
           <li key={t.flavorId} className="flex items-center gap-3">
             <span className="metric w-4 text-sm font-bold text-ink-faint">{i + 1}</span>
             {f !== undefined && <CanArt color={f.color} accent={f.accent} className="h-8" />}
-            <span className="flex-1 truncate text-sm font-semibold">{f?.name}</span>
+            <span className="flex-1 truncate text-sm font-semibold">{f?.name ?? t.flavorId}</span>
             <span className="metric text-xs text-ink-muted">x{t.count}</span>
           </li>
         );
@@ -104,18 +108,28 @@ function shareWrapped(text: string, showToast: (msg: string) => void) {
   );
 }
 
-function useWrappedSummary() {
+function useWrappedSummary(analyticsState: AnalyticsLoadState<PersonalAnalyticsResponse>) {
   const { state } = useAppState();
-  return useMemo(() => {
+  const preview = useMemo(() => {
     const mine = myCheckIns(state).filter((c) => c.status !== "voided");
     const top = localFlavorCounts(mine, { window: "all", nowIso: state.nowIso, offBrand: false });
     return {
       total: mine.length,
       top: top.slice(0, 3),
-      dex: dexProgress(myDexCells(state), MONSTER_FLAVORS),
+      dexPct: dexProgress(myDexCells(state), MONSTER_FLAVORS).pct,
       crowns: myCrownIds(state).size,
     };
   }, [state]);
+  if (analyticsState.mode === "preview") return preview;
+  if (analyticsState.mode === "ready") {
+    return {
+      total: analyticsState.data.summary.cans,
+      top: analyticsState.data.flavorCounts.slice(0, 3),
+      dexPct: analyticsState.data.dexProgress.pct,
+      crowns: 0,
+    };
+  }
+  return { total: 0, top: [], dexPct: 0, crowns: 0 };
 }
 
 function ShareWrappedButton({ onClick }: { readonly onClick: () => void }) {
@@ -128,10 +142,20 @@ function ShareWrappedButton({ onClick }: { readonly onClick: () => void }) {
 
 export function WrappedSheet({ onClose }: { readonly onClose: () => void }) {
   const { showToast } = useUi();
+  const auth = useAuth();
   const member = useMe();
   const streak = useStreak();
-  const data = useWrappedSummary();
-  const summary = `My Monster Rats Wrapped: ${data.total} cans, ${data.dex.pct}% Flavor Dex, ${streak.longest}-day streak.`;
+  const analyticsState = usePersonalAnalytics({ window: "all", offBrand: false });
+  const data = useWrappedSummary(analyticsState);
+  const displayName = auth.configured ? (auth.profile?.displayName ?? "You") : member.displayName;
+  const longestStreak =
+    analyticsState.mode === "ready"
+      ? analyticsState.data.streak.longest
+      : analyticsState.mode === "preview"
+        ? streak.longest
+        : 0;
+  const summary = `My Monster Rats Wrapped: ${data.total} cans, ${data.dexPct}% Flavor Dex, ${longestStreak}-day streak.`;
+
   return (
     <Sheet
       title="Wrapped"
@@ -139,12 +163,17 @@ export function WrappedSheet({ onClose }: { readonly onClose: () => void }) {
       onClose={onClose}
       footer={<ShareWrappedButton onClick={() => shareWrapped(summary, showToast)} />}
     >
+      {analyticsState.mode === "error" && (
+        <p role="alert" className="mb-3 text-xs text-status-dispute">
+          {analyticsState.message}
+        </p>
+      )}
       <WrappedPoster
-        displayName={member.displayName}
+        displayName={displayName}
         total={data.total}
         top={data.top}
-        dexPct={data.dex.pct}
-        longestStreak={streak.longest}
+        dexPct={data.dexPct}
+        longestStreak={longestStreak}
         crowns={data.crowns}
       />
     </Sheet>

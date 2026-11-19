@@ -4,6 +4,8 @@ import { addDays, dayKey } from "./time";
 
 export type DayKind = "monster" | "offbrand";
 
+export type StreakCheckIn = Pick<CheckIn, "memberId" | "brand" | "consumedAt" | "status">;
+
 export interface StreakSummary {
   readonly current: number;
   readonly longest: number;
@@ -16,13 +18,14 @@ export interface CalendarCell {
 }
 
 export function dayActivity(
-  checkIns: readonly CheckIn[],
+  checkIns: readonly StreakCheckIn[],
   memberId: string,
+  timeZone: string = "UTC",
 ): ReadonlyMap<string, DayKind> {
   const days = new Map<string, DayKind>();
   for (const c of checkIns) {
     if (c.memberId !== memberId || !isCounted(c)) continue;
-    const key = dayKey(c.consumedAt);
+    const key = dayKey(c.consumedAt, timeZone);
     if (c.brand === "monster") days.set(key, "monster");
     else if (!days.has(key)) days.set(key, "offbrand");
   }

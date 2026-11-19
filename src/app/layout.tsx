@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/AppShell";
+import { AnalyticsGatewayProvider } from "@/state/AnalyticsGatewayProvider";
 import { AppStateProvider } from "@/state/AppStateProvider";
 import { AuthProvider } from "@/state/AuthProvider";
 import { CheckInGatewayProvider } from "@/state/CheckInGatewayProvider";
@@ -29,9 +30,11 @@ export default function RootLayout({ children }: { readonly children: ReactNode 
         <AppStateProvider>
           <AuthProvider>
             <CheckInGatewayProvider>
-              <UiProvider>
-                <AppShell>{children}</AppShell>
-              </UiProvider>
+              <AnalyticsGatewayProvider>
+                <UiProvider>
+                  <AppShell>{children}</AppShell>
+                </UiProvider>
+              </AnalyticsGatewayProvider>
             </CheckInGatewayProvider>
           </AuthProvider>
         </AppStateProvider>

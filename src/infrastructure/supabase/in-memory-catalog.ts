@@ -5,6 +5,7 @@ import type {
   MergedFlavorRequestOutcome,
 } from "@/application/ports";
 import { buildCanonicalCatalogSeed } from "@/domain/catalog-seed";
+import type { FlavorCount } from "@/domain/stats";
 import type {
   Brand,
   CatalogFlavorRequest,
@@ -85,6 +86,9 @@ export class EmptyCheckInRepository implements CheckInRepository {
     return record;
   }
   public async listByMember(): Promise<readonly StoredCheckIn[]> {
+    return [];
+  }
+  public async listGlobalFlavorCounts(): Promise<readonly FlavorCount[]> {
     return [];
   }
   public async reassignFlavorForPendingCheckIns(): Promise<number> {

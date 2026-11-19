@@ -29,6 +29,14 @@ function tileStyle(locked: boolean, border: string): CSSProperties {
   return { borderColor: `${border}80`, boxShadow: `inset 0 0 24px ${border}14` };
 }
 
+function tileMetricLabel(cell: DexCell | undefined): string {
+  if (cell === undefined) return "0 logged";
+  const rating = cell.avgRating;
+  return rating !== undefined && rating !== null
+    ? `x${cell.count} • ★${rating.toFixed(1)}`
+    : `x${cell.count}`;
+}
+
 function DexTile({
   flavor,
   cell,
@@ -61,7 +69,7 @@ function DexTile({
         {locked ? "???" : flavor.name}
       </p>
       <p className="metric text-[10px]" style={{ color: locked ? "#6B7385" : border }}>
-        {locked ? "0 logged" : `x${cell.count}`}
+        {tileMetricLabel(cell)}
       </p>
     </button>
   );

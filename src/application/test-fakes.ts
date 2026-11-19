@@ -1,12 +1,15 @@
 import type { AuthUser } from "@/domain/auth";
 import type { ImageMimeType } from "@/domain/image-fingerprint";
+import { localFlavorCounts, type FlavorCount } from "@/domain/stats";
 import type { VisionDetection } from "@/domain/vision";
 import type {
   Brand,
   CatalogFlavorRequest,
   Flavor,
+  Member,
   PhotoFingerprint,
   StoredCheckIn,
+  TimeWindow,
 } from "@/types/domain";
 import type {
   AuthSessionGateway,
@@ -15,6 +18,7 @@ import type {
   CheckInRepository,
   Clock,
   IdGenerator,
+  MemberProfileRepository,
   MergedFlavorRequestOutcome,
   PhotoStorageGateway,
   VisionAnalyzeInput,
@@ -27,6 +31,18 @@ export const SAMPLE_AUTH_USER: AuthUser = {
   suggestedName: "Rafa",
   avatarUrl: null,
 };
+
+export class FakeMemberProfileRepository implements MemberProfileRepository {
+  public readonly profiles = new Map<string, Member>();
+
+  public async findById(id: string): Promise<Member | null> {
+    return this.profiles.get(id) ?? null;
+  }
+  public async upsert(member: Member): Promise<Member> {
+    this.profiles.set(member.id, member);
+    return member;
+  }
+}
 
 export class FakeAuthGateway implements AuthSessionGateway {
   public constructor(private readonly user: AuthUser | null) {}
@@ -142,6 +158,13 @@ export class FakeCheckInRepository implements CheckInRepository {
   }
   public async listByMember(memberId: string): Promise<readonly StoredCheckIn[]> {
     return this.records.filter((r) => r.memberId === memberId);
+  }
+  public async listGlobalFlavorCounts(input: {
+    readonly window: TimeWindow;
+    readonly offBrand: boolean;
+    readonly nowIso: string;
+  }): Promise<readonly FlavorCount[]> {
+    return localFlavorCounts(this.records, input);
   }
   public async reassignFlavorForPendingCheckIns(input: {
     readonly fromFlavorId: string;

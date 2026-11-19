@@ -3,9 +3,13 @@
 import { Flame, Trophy } from "lucide-react";
 import { useMemo } from "react";
 import { ME_ID } from "@/data/mock-data";
+import type { PersonalAnalyticsResponse } from "@/domain/analytics";
 import { dayActivity, monthCalendar, type CalendarCell, type StreakSummary } from "@/domain/streak";
+import { dayKey } from "@/domain/time";
+import type { AnalyticsLoadState } from "@/state/analytics-state";
 import { useAppState } from "@/state/AppStateProvider";
-import { useStreak, useTodayKey } from "@/state/hooks";
+import { useAuth } from "@/state/AuthProvider";
+import { useMe, useStreak, useTodayKey } from "@/state/hooks";
 
 const CELL_STYLE: Readonly<Record<CalendarCell["kind"], string>> = {
   monster: "bg-volt text-void font-bold shadow-[0_0_10px_rgba(149,214,0,0.35)]",
@@ -57,15 +61,82 @@ function CalendarLegend() {
   );
 }
 
-export function StreakCard() {
-  const { state } = useAppState();
-  const today = useTodayKey();
-  const streak = useStreak();
-  const calendar = useMemo(
-    () => monthCalendar(dayActivity(state.checkIns, ME_ID), today.slice(0, 7), today),
-    [state.checkIns, today],
+function CalendarGrid({
+  leadingBlanks,
+  cells,
+  today,
+}: {
+  readonly leadingBlanks: number;
+  readonly cells: readonly CalendarCell[];
+  readonly today: string;
+}) {
+  return (
+    <div className="grid grid-cols-7 gap-1.5 text-center">
+      {WEEKDAYS.map((d, i) => (
+        <span key={`${d}-${i}`} className="text-[10px] text-ink-faint">
+          {d}
+        </span>
+      ))}
+      {Array.from({ length: leadingBlanks }, (_, i) => (
+        <span key={`b-${i}`} />
+      ))}
+      {cells.map((c) => (
+        <span
+          key={c.key}
+          title={`${c.key}: ${c.kind}`}
+          className={`metric flex aspect-square items-center justify-center rounded-md text-[11px] ${CELL_STYLE[c.kind]} ${c.key === today ? "ring-2 ring-ink" : ""}`}
+        >
+          {c.day}
+        </span>
+      ))}
+    </div>
   );
-  const monthLabel = new Date(`${today}T12:00:00.000Z`).toLocaleString("en-US", {
+}
+
+function useStreakCardView(personalState: AnalyticsLoadState<PersonalAnalyticsResponse>) {
+  const { state } = useAppState();
+  const auth = useAuth();
+  const me = useMe();
+  const localToday = useTodayKey();
+  const localStreak = useStreak();
+  const localCal = useMemo(
+    () =>
+      monthCalendar(
+        dayActivity(state.checkIns, ME_ID, me.timezone),
+        localToday.slice(0, 7),
+        localToday,
+      ),
+    [state.checkIns, me.timezone, localToday],
+  );
+  if (personalState.mode === "ready") return personalState.data;
+  if (personalState.mode === "preview") {
+    return {
+      timezone: me.timezone,
+      todayKey: localToday,
+      monthKey: localToday.slice(0, 7),
+      streak: localStreak,
+      calendar: localCal,
+    };
+  }
+  const liveTz = auth.profile?.timezone ?? "UTC";
+  const emptyToday = dayKey(new Date().toISOString(), liveTz);
+  const monthKey = emptyToday.slice(0, 7);
+  return {
+    timezone: liveTz,
+    todayKey: emptyToday,
+    monthKey,
+    streak: { current: 0, longest: 0 },
+    calendar: monthCalendar(new Map(), monthKey, emptyToday),
+  };
+}
+
+export function StreakCard({
+  personalState = { mode: "preview" },
+}: {
+  readonly personalState?: AnalyticsLoadState<PersonalAnalyticsResponse>;
+}) {
+  const view = useStreakCardView(personalState);
+  const monthLabel = new Date(`${view.monthKey}-15T12:00:00.000Z`).toLocaleString("en-US", {
     month: "long",
     year: "numeric",
     timeZone: "UTC",
@@ -73,27 +144,15 @@ export function StreakCard() {
 
   return (
     <section className="card p-4">
-      <StreakTotals streak={streak} />
-      <h3 className="eyebrow mb-2 mt-4">Monster Streak • {monthLabel}</h3>
-      <div className="grid grid-cols-7 gap-1.5 text-center">
-        {WEEKDAYS.map((d, i) => (
-          <span key={`${d}-${i}`} className="text-[10px] text-ink-faint">
-            {d}
-          </span>
-        ))}
-        {Array.from({ length: calendar.leadingBlanks }, (_, i) => (
-          <span key={`b-${i}`} />
-        ))}
-        {calendar.cells.map((c) => (
-          <span
-            key={c.key}
-            title={`${c.key}: ${c.kind}`}
-            className={`metric flex aspect-square items-center justify-center rounded-md text-[11px] ${CELL_STYLE[c.kind]} ${c.key === today ? "ring-2 ring-ink" : ""}`}
-          >
-            {c.day}
-          </span>
-        ))}
-      </div>
+      <StreakTotals streak={view.streak} />
+      <h3 className="eyebrow mb-2 mt-4">
+        Monster Streak • {monthLabel} • {view.timezone}
+      </h3>
+      <CalendarGrid
+        leadingBlanks={view.calendar.leadingBlanks}
+        cells={view.calendar.cells}
+        today={view.todayKey}
+      />
       <CalendarLegend />
     </section>
   );

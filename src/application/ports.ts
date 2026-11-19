@@ -1,6 +1,8 @@
+import type { GlobalFlavorCountsResponse, PersonalAnalyticsResponse } from "@/domain/analytics";
 import type { AuthUser, OAuthProvider } from "@/domain/auth";
 import type { CreateCheckInInput } from "@/domain/check-in";
 import type { ImageMimeType } from "@/domain/image-fingerprint";
+import type { FlavorCount } from "@/domain/stats";
 import type { IdentifyResult, VisionDetection } from "@/domain/vision";
 import type {
   Brand,
@@ -10,6 +12,7 @@ import type {
   PhotoFingerprint,
   ProfileUpdate,
   StoredCheckIn,
+  TimeWindow,
 } from "@/types/domain";
 
 export interface AuthSessionGateway {
@@ -86,10 +89,34 @@ export interface CheckInRepository {
   findAllPhotoFingerprints(): Promise<readonly PhotoFingerprint[]>;
   createCheckIn(record: StoredCheckIn): Promise<StoredCheckIn>;
   listByMember(memberId: string): Promise<readonly StoredCheckIn[]>;
+  listGlobalFlavorCounts(input: {
+    readonly window: TimeWindow;
+    readonly offBrand: boolean;
+    readonly nowIso: string;
+  }): Promise<readonly FlavorCount[]>;
   reassignFlavorForPendingCheckIns(input: {
     readonly fromFlavorId: string;
     readonly toFlavor: Flavor;
   }): Promise<number>;
+}
+
+export type PersonalAnalyticsOutcome =
+  | { readonly ok: true; readonly data: PersonalAnalyticsResponse }
+  | { readonly ok: false; readonly message: string };
+
+export type GlobalFlavorCountsOutcome =
+  | { readonly ok: true; readonly data: GlobalFlavorCountsResponse }
+  | { readonly ok: false; readonly message: string };
+
+export interface BrowserAnalyticsGateway {
+  getPersonalAnalytics(
+    query: { readonly window: TimeWindow; readonly offBrand: boolean; readonly month?: string },
+    signal?: AbortSignal,
+  ): Promise<PersonalAnalyticsOutcome>;
+  getGlobalFlavorCounts(
+    query: { readonly window: TimeWindow; readonly offBrand: boolean },
+    signal?: AbortSignal,
+  ): Promise<GlobalFlavorCountsOutcome>;
 }
 
 export type CatalogListResponse =

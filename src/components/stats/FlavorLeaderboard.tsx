@@ -7,12 +7,20 @@ import { Segmented, Toggle } from "@/components/ui/Controls";
 import { ProgressBar } from "@/components/ui/Progress";
 import { FLAVORS } from "@/data/flavors";
 import { HOME_CLUB_ID } from "@/data/mock-data";
+import type { GlobalFlavorCountsResponse, PersonalAnalyticsResponse } from "@/domain/analytics";
 import { globalFlavorCounts, localFlavorCounts, type FlavorCount } from "@/domain/stats";
+import type { AnalyticsLoadState } from "@/state/analytics-state";
 import type { AppState } from "@/state/app-state";
 import { useAppState } from "@/state/AppStateProvider";
+import { useAuth } from "@/state/AuthProvider";
 import { clubCheckIns, flavorById, myCheckIns, myClubs } from "@/state/selectors";
+import { useGlobalFlavorCounts, usePersonalAnalytics } from "@/state/useAnalytics";
 
 type Scope = "personal" | "club" | "global";
+interface ScopeNotice {
+  readonly kind: "error" | "info";
+  readonly text: string;
+}
 
 const SCOPES: readonly { readonly value: Scope; readonly label: string }[] = [
   { value: "personal", label: "Personal" },
@@ -26,30 +34,57 @@ const UNIT: Readonly<Record<Scope, string>> = {
   global: "global cans",
 };
 
-function computeRows(
-  state: AppState,
-  opts: {
-    readonly scope: Scope;
-    readonly window: TimeWindow;
-    readonly offBrand: boolean;
-    readonly clubId: string;
-  },
-): readonly FlavorCount[] {
-  if (opts.scope === "global") {
-    return globalFlavorCounts(FLAVORS, {
-      window: opts.window,
-      offBrand: opts.offBrand,
-      checkIns: state.checkIns,
-      baselineIds: state.baselineIds,
-      nowIso: state.nowIso,
+function resolveLeaderboardRows(input: {
+  readonly state: AppState;
+  readonly configured: boolean;
+  readonly scope: Scope;
+  readonly window: TimeWindow;
+  readonly offBrand: boolean;
+  readonly clubId: string;
+  readonly activePersonal: AnalyticsLoadState<PersonalAnalyticsResponse>;
+  readonly globalState: AnalyticsLoadState<GlobalFlavorCountsResponse>;
+}): readonly FlavorCount[] {
+  if (input.scope === "personal") {
+    if (input.activePersonal.mode === "ready") return input.activePersonal.data.flavorCounts;
+    if (input.activePersonal.mode !== "preview") return [];
+    return localFlavorCounts(myCheckIns(input.state), {
+      window: input.window,
+      nowIso: input.state.nowIso,
+      offBrand: input.offBrand,
     });
   }
-  const source = opts.scope === "personal" ? myCheckIns(state) : clubCheckIns(state, opts.clubId);
-  return localFlavorCounts(source, {
-    window: opts.window,
-    nowIso: state.nowIso,
-    offBrand: opts.offBrand,
+  if (input.scope === "global") {
+    if (input.globalState.mode === "ready") return input.globalState.data.items;
+    if (input.globalState.mode !== "preview") return [];
+    return globalFlavorCounts(FLAVORS, {
+      window: input.window,
+      offBrand: input.offBrand,
+      checkIns: input.state.checkIns,
+      baselineIds: input.state.baselineIds,
+      nowIso: input.state.nowIso,
+    });
+  }
+  if (input.configured) return [];
+  return localFlavorCounts(clubCheckIns(input.state, input.clubId), {
+    window: input.window,
+    nowIso: input.state.nowIso,
+    offBrand: input.offBrand,
   });
+}
+
+function resolveScopeNotice(input: {
+  readonly scope: Scope;
+  readonly configured: boolean;
+  readonly activePersonal: AnalyticsLoadState<PersonalAnalyticsResponse>;
+  readonly globalState: AnalyticsLoadState<GlobalFlavorCountsResponse>;
+}): ScopeNotice | null {
+  if (input.scope === "club" && input.configured) {
+    return { kind: "info", text: "Club Flavor Counts activate when Clubs sync." };
+  }
+  const active = input.scope === "global" ? input.globalState : input.activePersonal;
+  if (active.mode === "error") return { kind: "error", text: active.message };
+  if (active.mode === "loading") return { kind: "info", text: "Loading counts..." };
+  return null;
 }
 
 function ClubScopeSelect({
@@ -98,7 +133,7 @@ function FlavorCountRow({
       <div className="mb-1 flex items-baseline justify-between gap-2 text-xs">
         <span className="truncate font-semibold">
           <span className="metric mr-1.5 text-ink-faint">#{rank}</span>
-          {flavor?.name}
+          {flavor?.name ?? row.flavorId}
         </span>
         <span className="metric shrink-0 text-ink-muted">
           {row.count.toLocaleString("en-US")} {unit}
@@ -131,33 +166,103 @@ function LeaderboardHeader({
   );
 }
 
-export function FlavorLeaderboard({ window }: { readonly window: TimeWindow }) {
+function LeaderboardNotice({ notice }: { readonly notice: ScopeNotice | null }) {
+  if (notice === null) return null;
+  return (
+    <p
+      role={notice.kind === "error" ? "alert" : undefined}
+      className={`mt-3 text-xs ${notice.kind === "error" ? "text-status-dispute" : "text-ink-muted"}`}
+    >
+      {notice.text}
+    </p>
+  );
+}
+
+function LeaderboardList({
+  rows,
+  unit,
+  showEmpty,
+}: {
+  readonly rows: readonly FlavorCount[];
+  readonly unit: string;
+  readonly showEmpty: boolean;
+}) {
+  const max = rows[0]?.count ?? 1;
+  return (
+    <ol className="mt-4 flex flex-col gap-3">
+      {rows.map((r, i) => (
+        <FlavorCountRow key={r.flavorId} row={r} rank={i + 1} max={max} unit={unit} />
+      ))}
+      {rows.length === 0 && showEmpty && (
+        <p className="py-6 text-center text-sm text-ink-muted">No cans in this time range.</p>
+      )}
+    </ol>
+  );
+}
+
+function useLeaderboardView(input: {
+  readonly window: TimeWindow;
+  readonly scope: Scope;
+  readonly offBrand: boolean;
+  readonly clubId: string;
+  readonly personalState: AnalyticsLoadState<PersonalAnalyticsResponse>;
+}) {
+  const { state } = useAppState();
+  const auth = useAuth();
+  const { window, scope, offBrand, clubId, personalState } = input;
+  const globalState = useGlobalFlavorCounts({ window, offBrand, enabled: scope === "global" });
+  const personalOffBrand = usePersonalAnalytics({
+    window,
+    offBrand: true,
+    enabled: scope === "personal" && offBrand,
+  });
+  const activePersonal = offBrand ? personalOffBrand : personalState;
+  const top = useMemo(
+    () =>
+      resolveLeaderboardRows({
+        state,
+        configured: auth.configured,
+        scope,
+        window,
+        offBrand,
+        clubId,
+        activePersonal,
+        globalState,
+      }).slice(0, 8),
+    [state, auth.configured, scope, window, offBrand, clubId, activePersonal, globalState],
+  );
+  const notice = resolveScopeNotice({
+    scope,
+    configured: auth.configured,
+    activePersonal,
+    globalState,
+  });
+  return { showClubSelect: scope === "club" && !auth.configured, top, notice };
+}
+
+export function FlavorLeaderboard({
+  window,
+  personalState = { mode: "preview" },
+}: {
+  readonly window: TimeWindow;
+  readonly personalState?: AnalyticsLoadState<PersonalAnalyticsResponse>;
+}) {
   const { state } = useAppState();
   const [scope, setScope] = useState<Scope>("personal");
   const [offBrand, setOffBrand] = useState(false);
   const clubs = myClubs(state);
-  const [clubId, setClubId] = useState(
-    clubs.find((c) => c.id === HOME_CLUB_ID)?.id ?? clubs[0]?.id ?? HOME_CLUB_ID,
-  );
-  const top = useMemo(
-    () => computeRows(state, { scope, window, offBrand, clubId }).slice(0, 8),
-    [state, scope, window, offBrand, clubId],
-  );
-  const max = top[0]?.count ?? 1;
+  const [clubId, setClubId] = useState(() => clubs[0]?.id ?? HOME_CLUB_ID);
+  const view = useLeaderboardView({ window, scope, offBrand, clubId, personalState });
 
   return (
     <section className="card min-w-0 overflow-hidden p-4">
       <LeaderboardHeader offBrand={offBrand} onToggle={() => setOffBrand((v) => !v)} />
       <Segmented options={SCOPES} value={scope} onChange={setScope} />
-      {scope === "club" && <ClubScopeSelect clubs={clubs} clubId={clubId} onChange={setClubId} />}
-      <ol className="mt-4 flex flex-col gap-3">
-        {top.map((r, i) => (
-          <FlavorCountRow key={r.flavorId} row={r} rank={i + 1} max={max} unit={UNIT[scope]} />
-        ))}
-        {top.length === 0 && (
-          <p className="py-6 text-center text-sm text-ink-muted">No cans in this time range.</p>
-        )}
-      </ol>
+      {view.showClubSelect && (
+        <ClubScopeSelect clubs={clubs} clubId={clubId} onChange={setClubId} />
+      )}
+      <LeaderboardNotice notice={view.notice} />
+      <LeaderboardList rows={view.top} unit={UNIT[scope]} showEmpty={view.notice === null} />
     </section>
   );
 }

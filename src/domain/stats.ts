@@ -1,10 +1,23 @@
-import type { CheckIn, Flavor, TimeWindow } from "@/types/domain";
+import type { BrandId, CheckInStatus, Flavor, TimeWindow } from "@/types/domain";
 import { isCounted } from "./eligibility";
 import { isInWindow } from "./time";
 
 export interface FlavorCount {
   readonly flavorId: string;
   readonly count: number;
+}
+
+export interface RankedFlavorCount extends FlavorCount {
+  readonly rank: number;
+}
+
+export interface StatsCheckIn {
+  readonly id: string;
+  readonly memberId: string;
+  readonly brand: BrandId;
+  readonly flavorId: string | null;
+  readonly consumedAt: string;
+  readonly status: CheckInStatus;
 }
 
 const GLOBAL_WINDOW_FACTOR: Readonly<Record<TimeWindow, number>> = {
@@ -17,20 +30,46 @@ const GLOBAL_WINDOW_FACTOR: Readonly<Record<TimeWindow, number>> = {
 export interface GlobalCountsOptions {
   readonly window: TimeWindow;
   readonly offBrand: boolean;
-  readonly checkIns?: readonly CheckIn[];
+  readonly checkIns?: readonly StatsCheckIn[];
   readonly baselineIds?: ReadonlySet<string>;
   readonly nowIso?: string;
 }
 
+function isEligibleFlavorCountCheckIn(
+  checkIn: StatsCheckIn,
+  options: {
+    readonly window: TimeWindow;
+    readonly nowIso: string;
+    readonly offBrand: boolean;
+    readonly canonicalFlavorIds?: ReadonlySet<string>;
+  },
+): boolean {
+  if (checkIn.status !== "verified" || checkIn.flavorId === null) return false;
+  if (
+    options.canonicalFlavorIds !== undefined &&
+    !options.canonicalFlavorIds.has(checkIn.flavorId)
+  ) {
+    return false;
+  }
+  if ((checkIn.brand !== "monster") !== options.offBrand) return false;
+  return isInWindow(checkIn.consumedAt, options.window, options.nowIso);
+}
+
 export function localFlavorCounts(
-  checkIns: readonly CheckIn[],
-  options: { readonly window: TimeWindow; readonly nowIso: string; readonly offBrand: boolean },
+  checkIns: readonly StatsCheckIn[],
+  options: {
+    readonly window: TimeWindow;
+    readonly nowIso: string;
+    readonly offBrand: boolean;
+    readonly canonicalFlavorIds?: ReadonlySet<string>;
+  },
 ): readonly FlavorCount[] {
   const counts = new Map<string, number>();
+  const seenCheckInIds = new Set<string>();
   for (const c of checkIns) {
-    if (!isCounted(c) || c.flavorId === null) continue;
-    if ((c.brand !== "monster") !== options.offBrand) continue;
-    if (!isInWindow(c.consumedAt, options.window, options.nowIso)) continue;
+    if (seenCheckInIds.has(c.id)) continue;
+    seenCheckInIds.add(c.id);
+    if (!isEligibleFlavorCountCheckIn(c, options) || c.flavorId === null) continue;
     counts.set(c.flavorId, (counts.get(c.flavorId) ?? 0) + 1);
   }
   return [...counts]
@@ -38,14 +77,28 @@ export function localFlavorCounts(
     .toSorted((a, b) => b.count - a.count || a.flavorId.localeCompare(b.flavorId));
 }
 
-function deltaForCheckIn(c: CheckIn, baselineIds?: ReadonlySet<string>): number {
+/** Filters to canonical flavor IDs, sorts descending by count, and attaches 1-based ranks. */
+export function rankFlavorCounts(
+  rows: readonly FlavorCount[],
+  canonicalFlavorIds: ReadonlySet<string>,
+): readonly RankedFlavorCount[] {
+  return rows
+    .filter((r) => r.count > 0 && canonicalFlavorIds.has(r.flavorId))
+    .toSorted((a, b) => b.count - a.count || a.flavorId.localeCompare(b.flavorId))
+    .map((r, index) => ({ ...r, rank: index + 1 }));
+}
+
+function deltaForCheckIn(
+  c: Pick<StatsCheckIn, "id" | "status">,
+  baselineIds?: ReadonlySet<string>,
+): number {
   const isBaseline = baselineIds?.has(c.id) ?? false;
   if (isBaseline) return c.status === "voided" ? -1 : 0;
   return c.status === "voided" ? 0 : 1;
 }
 
 export function globalDeltaByFlavor(
-  checkIns: readonly CheckIn[],
+  checkIns: readonly StatsCheckIn[],
   options: {
     readonly window: TimeWindow;
     readonly nowIso?: string;
@@ -83,12 +136,12 @@ export function globalFlavorCounts(
       flavorId: f.id,
       count: Math.max(0, Math.round(f.globalCount * factor) + (deltas.get(f.id) ?? 0)),
     }))
-    .toSorted((a, b) => b.count - a.count);
+    .toSorted((a, b) => b.count - a.count || a.flavorId.localeCompare(b.flavorId));
 }
 
 export interface GlobalRankOptions {
   readonly window: TimeWindow;
-  readonly checkIns?: readonly CheckIn[];
+  readonly checkIns?: readonly StatsCheckIn[];
   readonly baselineIds?: ReadonlySet<string>;
   readonly nowIso?: string;
 }
@@ -113,7 +166,7 @@ export interface MemberCount {
 }
 
 export function memberCounts(
-  checkIns: readonly CheckIn[],
+  checkIns: readonly StatsCheckIn[],
   options: { readonly window: TimeWindow; readonly nowIso: string },
 ): readonly MemberCount[] {
   const counts = new Map<string, number>();
@@ -126,7 +179,10 @@ export function memberCounts(
     .toSorted((a, b) => b.count - a.count || a.memberId.localeCompare(b.memberId));
 }
 
-export function caffeineTotal(checkIns: readonly CheckIn[], catalog: readonly Flavor[]): number {
+export function caffeineTotal(
+  checkIns: readonly Pick<StatsCheckIn, "flavorId" | "status">[],
+  catalog: readonly Flavor[],
+): number {
   const byId = new Map(catalog.map((f) => [f.id, f]));
   return checkIns
     .filter(isCounted)

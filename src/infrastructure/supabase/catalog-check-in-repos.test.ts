@@ -191,6 +191,15 @@ describe("SupabaseCheckInRepository", () => {
       async listByMemberRows() {
         return { data: [], error: null };
       },
+      async listGlobalFlavorCountRows() {
+        return {
+          data: [
+            { flavor_id: "ultra-zero", check_in_count: 14 },
+            { flavor_id: "mango-loco", check_in_count: 9 },
+          ],
+          error: null,
+        };
+      },
       async updatePendingFlavorRows() {
         return { count: 2, error: null };
       },
@@ -198,6 +207,16 @@ describe("SupabaseCheckInRepository", () => {
 
     expect(await repo.findAllPhotoFingerprints()).toEqual([
       { checkInId: "ci-1", sha256: "a".repeat(64), pHash: "0".repeat(16) },
+    ]);
+    expect(
+      await repo.listGlobalFlavorCounts({
+        window: "week",
+        offBrand: false,
+        nowIso: "2026-11-18T21:00:00.000Z",
+      }),
+    ).toEqual([
+      { flavorId: "ultra-zero", count: 14 },
+      { flavorId: "mango-loco", count: 9 },
     ]);
 
     await expect(
@@ -223,5 +242,41 @@ describe("SupabaseCheckInRepository", () => {
         status: "verified",
       }),
     ).rejects.toBeInstanceOf(DuplicatePhotoError);
+
+    const errRepo = new SupabaseCheckInRepository({
+      listFingerprintRows: async () => ({ data: [], error: null }),
+      insertCheckIn: async () => ({ data: null, error: null }),
+      listByMemberRows: async () => ({ data: [], error: null }),
+      listGlobalFlavorCountRows: async () => ({
+        data: null,
+        error: { message: "rpc boom" },
+      }),
+      updatePendingFlavorRows: async () => ({ count: 0, error: null }),
+    });
+    await expect(
+      errRepo.listGlobalFlavorCounts({
+        window: "all",
+        offBrand: false,
+        nowIso: "2026-11-18T21:00:00Z",
+      }),
+    ).rejects.toThrow("Failed to list global flavor counts: rpc boom");
+
+    const badRowRepo = new SupabaseCheckInRepository({
+      listFingerprintRows: async () => ({ data: [], error: null }),
+      insertCheckIn: async () => ({ data: null, error: null }),
+      listByMemberRows: async () => ({ data: [], error: null }),
+      listGlobalFlavorCountRows: async () => ({
+        data: [{ flavor_id: "ultra-zero", check_in_count: "not-a-number" }],
+        error: null,
+      }),
+      updatePendingFlavorRows: async () => ({ count: 0, error: null }),
+    });
+    await expect(
+      badRowRepo.listGlobalFlavorCounts({
+        window: "all",
+        offBrand: false,
+        nowIso: "2026-11-18T21:00:00Z",
+      }),
+    ).rejects.toThrow();
   });
 });

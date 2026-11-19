@@ -8,6 +8,19 @@ import {
   type FieldErrorMap,
 } from "@/application/errors";
 
+export function pickQueryParams(
+  requestUrl: string,
+  keys: readonly string[],
+): Readonly<Record<string, string>> {
+  const { searchParams } = new URL(requestUrl);
+  const query: Record<string, string> = {};
+  for (const key of keys) {
+    const val = searchParams.get(key);
+    if (val !== null) query[key] = val;
+  }
+  return query;
+}
+
 export function jsonError(input: {
   readonly status: number;
   readonly code: string;

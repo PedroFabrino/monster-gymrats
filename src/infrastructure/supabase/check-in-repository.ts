@@ -3,7 +3,13 @@ import { z } from "zod";
 import { DuplicatePhotoError } from "@/application/errors";
 import type { CheckInRepository } from "@/application/ports";
 import { BrandIdSchema, CanSizeMlSchema } from "@/domain/check-in";
-import type { Flavor, PhotoFingerprint, StoredCheckIn } from "@/types/domain";
+import type { FlavorCount } from "@/domain/stats";
+import type { Flavor, PhotoFingerprint, StoredCheckIn, TimeWindow } from "@/types/domain";
+
+const GlobalCountRowSchema = z.object({
+  flavor_id: z.string(),
+  check_in_count: z.coerce.number().int().min(0),
+});
 
 const CheckInStatusSchema = z.enum(["verified", "pending_flavor", "voided"]);
 
@@ -44,6 +50,10 @@ export interface CheckInTableStore {
   listFingerprintRows(): Promise<CheckInRowResult>;
   insertCheckIn(row: Readonly<Record<string, unknown>>): Promise<CheckInRowResult>;
   listByMemberRows(memberId: string): Promise<CheckInRowResult>;
+  listGlobalFlavorCountRows(input: {
+    readonly window: TimeWindow;
+    readonly offBrand: boolean;
+  }): Promise<CheckInRowResult>;
   updatePendingFlavorRows(input: {
     readonly fromFlavorId: string;
     readonly toFlavorId: string;
@@ -96,6 +106,13 @@ export function createSupabaseCheckInTableStore(client: SupabaseClient): CheckIn
           .select(CHECK_IN_COLS)
           .eq("member_id", memberId)
           .order("posted_at", { ascending: false }),
+      ),
+    listGlobalFlavorCountRows: (input) =>
+      Promise.resolve(
+        client.rpc("list_global_flavor_counts", {
+          p_window: input.window,
+          p_off_brand: input.offBrand,
+        }),
       ),
     updatePendingFlavorRows: (input) =>
       Promise.resolve(
@@ -168,6 +185,22 @@ export class SupabaseCheckInRepository implements CheckInRepository {
     const { data, error } = await this.store.listByMemberRows(memberId);
     if (error !== null) throw new Error(`Failed to list Check-Ins: ${error.message}`);
     return z.array(z.unknown()).parse(data).map(rowToStoredCheckIn);
+  }
+
+  public async listGlobalFlavorCounts(input: {
+    readonly window: TimeWindow;
+    readonly offBrand: boolean;
+    readonly nowIso: string;
+  }): Promise<readonly FlavorCount[]> {
+    const { data, error } = await this.store.listGlobalFlavorCountRows({
+      window: input.window,
+      offBrand: input.offBrand,
+    });
+    if (error !== null) throw new Error(`Failed to list global flavor counts: ${error.message}`);
+    return z
+      .array(GlobalCountRowSchema)
+      .parse(data)
+      .map((row) => ({ flavorId: row.flavor_id, count: row.check_in_count }));
   }
 
   public async reassignFlavorForPendingCheckIns(input: {
