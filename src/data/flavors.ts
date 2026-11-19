@@ -1,4 +1,10 @@
-import type { BrandId, CanSizeMl, Flavor, FlavorSeries } from "@/types/domain";
+import type { Brand, BrandId, CanSizeMl, Flavor, FlavorSeries } from "@/types/domain";
+
+export const CANONICAL_BRANDS: readonly Brand[] = [
+  { slug: "monster", name: "Monster Energy", isPrimaryMonster: true },
+  { slug: "redbull", name: "Red Bull", isPrimaryMonster: false },
+  { slug: "reign", name: "Reign", isPrimaryMonster: false },
+];
 
 export const SERIES_ACCENT: Readonly<Record<FlavorSeries, string>> = {
   Ultra: "#00D4FF",
@@ -9,6 +15,17 @@ export const SERIES_ACCENT: Readonly<Record<FlavorSeries, string>> = {
   Reserve: "#C084FC",
   Nitro: "#95D600",
   "Off-Brand": "#F97316",
+};
+
+const SERIES_VISUAL_HINT: Readonly<Record<FlavorSeries, string>> = {
+  Ultra: "textured matte aluminum can with silver top and zero-sugar typography",
+  Original: "metallic can with signature torn claw emblem and gothic lettering",
+  Juice: "illustrated wraparound fruit artwork with bold flavor calligraphy",
+  Rehab: "smooth non-carbonated tea can with split color band and bold label",
+  Java: "coffee-toned printed aluminum can with crema emblem",
+  Reserve: "gloss dark base with vibrant accent trim and reserve crest",
+  Nitro: "nitrate green top badge and frosted matte black sleeve",
+  "Off-Brand": "non-Monster competitor energy can",
 };
 
 type Row = readonly [
@@ -90,6 +107,7 @@ function volumeFor(series: FlavorSeries): CanSizeMl {
 
 function toFlavor(row: Row, brand: BrandId, index: number): Flavor {
   const [id, name, series, caffeineMg, sugarG, color, globalCount] = row;
+  const barcode = `0709${String(10000000 + index * 7919).slice(0, 8)}`;
   return {
     id,
     brand,
@@ -100,7 +118,10 @@ function toFlavor(row: Row, brand: BrandId, index: number): Flavor {
     sugarG,
     color,
     accent: SERIES_ACCENT[series],
-    barcode: `0709${String(10000000 + index * 7919).slice(0, 8)}`,
+    barcode,
+    barcodes: [barcode],
+    visualCues: `${name} (${color} primary body, ${SERIES_VISUAL_HINT[series]})`,
+    catalogStatus: "canonical",
     globalCount,
   };
 }
@@ -117,7 +138,26 @@ const OFF_BRAND: readonly Flavor[] = [
     color: "#1E3A8A",
     accent: SERIES_ACCENT["Off-Brand"],
     barcode: "611269991000",
+    barcodes: ["611269991000"],
+    visualCues: "Slim silver and light-blue Red Bull Sugarfree 355ml can",
+    catalogStatus: "canonical",
     globalCount: 58210,
+  },
+  {
+    id: "redbull-original",
+    brand: "redbull",
+    name: "Red Bull Energy Drink",
+    series: "Off-Brand",
+    volumeMl: 355,
+    caffeineMg: 114,
+    sugarG: 37,
+    color: "#2563EB",
+    accent: SERIES_ACCENT["Off-Brand"],
+    barcode: "611269991007",
+    barcodes: ["611269991007"],
+    visualCues: "Slim silver and navy Red Bull Original 355ml can with charging bulls logo",
+    catalogStatus: "canonical",
+    globalCount: 91400,
   },
   {
     id: "reign-melon-mania",
@@ -130,7 +170,26 @@ const OFF_BRAND: readonly Flavor[] = [
     color: "#16A34A",
     accent: SERIES_ACCENT["Off-Brand"],
     barcode: "816751021355",
+    barcodes: ["816751021355"],
+    visualCues: "Black Reign Total Body Fuel can with neon green crown and melon accents",
+    catalogStatus: "canonical",
     globalCount: 21740,
+  },
+  {
+    id: "reign-orange-dreamsicle",
+    brand: "reign",
+    name: "Reign Orange Dreamsicle",
+    series: "Off-Brand",
+    volumeMl: 473,
+    caffeineMg: 300,
+    sugarG: 0,
+    color: "#EA580C",
+    accent: SERIES_ACCENT["Off-Brand"],
+    barcode: "816751021362",
+    barcodes: ["816751021362"],
+    visualCues: "Black Reign Total Body Fuel can with orange crown and cream dreamsicle accents",
+    catalogStatus: "canonical",
+    globalCount: 18420,
   },
 ];
 

@@ -75,6 +75,10 @@ export function postCheckIn(state: AppState, payload: PostCheckInPayload): AppSt
     checkIns: [...state.checkIns, { ...payload.checkIn, postedAt: nowIso }],
     shares: [...state.shares, ...payload.shares],
     flavorRequests: requests,
+    uploadedFingerprints:
+      payload.fingerprint === undefined
+        ? state.uploadedFingerprints
+        : [...state.uploadedFingerprints, payload.fingerprint],
   };
 }
 

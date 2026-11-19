@@ -1,0 +1,74 @@
+import {
+  DuplicatePhotoError,
+  NotFoundError,
+  RetroactiveWindowError,
+  UnauthorizedError,
+  ValidationError,
+  VisionGatewayError,
+  type FieldErrorMap,
+} from "@/application/errors";
+
+export function jsonError(input: {
+  readonly status: number;
+  readonly code: string;
+  readonly message: string;
+  readonly fieldErrors?: FieldErrorMap;
+  readonly extra?: Readonly<Record<string, unknown>>;
+}): Response {
+  const payload = {
+    error: {
+      code: input.code,
+      message: input.message,
+      ...(input.fieldErrors === undefined ? {} : { fieldErrors: input.fieldErrors }),
+      ...(input.extra ?? {}),
+    },
+  };
+  return Response.json(payload, { status: input.status });
+}
+
+export async function parseRequestJson(
+  request: Request,
+): Promise<{ readonly ok: true; readonly data: unknown } | { readonly ok: false }> {
+  try {
+    const data: unknown = await request.json();
+    return { ok: true, data };
+  } catch (error) {
+    if (error instanceof SyntaxError || error instanceof TypeError) {
+      return { ok: false };
+    }
+    throw error;
+  }
+}
+
+/** Maps domain/application errors to sanitized HTTP JSON responses. */
+export function mapDomainError(error: unknown, fallbackMessage: string): Response {
+  if (error instanceof UnauthorizedError) {
+    return jsonError({ status: 401, code: error.code, message: error.message });
+  }
+  if (error instanceof ValidationError) {
+    return jsonError({
+      status: 400,
+      code: error.code,
+      message: error.message,
+      fieldErrors: error.fieldErrors,
+    });
+  }
+  if (error instanceof RetroactiveWindowError) {
+    return jsonError({ status: 400, code: error.code, message: error.message });
+  }
+  if (error instanceof NotFoundError) {
+    return jsonError({ status: 404, code: error.code, message: error.message });
+  }
+  if (error instanceof DuplicatePhotoError) {
+    return jsonError({
+      status: 409,
+      code: error.code,
+      message: error.message,
+      extra: { matchKind: error.matchKind, matchedCheckInId: error.matchedCheckInId },
+    });
+  }
+  if (error instanceof VisionGatewayError) {
+    return jsonError({ status: 502, code: error.code, message: error.message });
+  }
+  return jsonError({ status: 500, code: "INTERNAL_ERROR", message: fallbackMessage });
+}

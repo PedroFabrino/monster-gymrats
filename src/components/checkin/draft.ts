@@ -1,6 +1,7 @@
 import type { BrandId, CanSizeMl, Flavor, FlavorSeries } from "@/types/domain";
 import type { SamplePreset } from "@/data/presets";
 import type { IdentifyResult } from "@/domain/vision";
+import type { UploadedPhotoCapture } from "./photo-processor";
 
 export interface FlavorRequestDraft {
   readonly name: string;
@@ -9,6 +10,7 @@ export interface FlavorRequestDraft {
 
 export interface CheckInDraft {
   readonly preset: SamplePreset;
+  readonly uploadedPhoto: UploadedPhotoCapture | null;
   readonly result: IdentifyResult;
   readonly brand: BrandId;
   readonly flavorId: string | null;
@@ -45,6 +47,8 @@ export interface InitialDraftOptions {
   readonly result: IdentifyResult;
   readonly catalog: readonly Flavor[];
   readonly unverified: boolean;
+  readonly uploadedPhoto?: UploadedPhotoCapture | null;
+  readonly retroHours?: number;
 }
 
 export function initialDraft({
@@ -52,9 +56,12 @@ export function initialDraft({
   result,
   catalog,
   unverified,
+  uploadedPhoto = null,
+  retroHours = 0,
 }: InitialDraftOptions): CheckInDraft {
   const base: CheckInDraft = {
     preset,
+    uploadedPhoto,
     result,
     brand: "monster",
     flavorId: null,
@@ -64,7 +71,7 @@ export function initialDraft({
     rating: 4,
     priceText: "",
     caption: "",
-    retroHours: 0,
+    retroHours,
   };
   if (result.kind === "match") {
     const flavor = catalog.find((f) => f.id === result.flavorId);

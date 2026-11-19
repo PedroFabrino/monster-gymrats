@@ -6,53 +6,23 @@ import { Sheet } from "@/components/ui/Sheet";
 import { FLAVORS } from "@/data/flavors";
 import { ME_ID } from "@/data/mock-data";
 import type { SamplePreset } from "@/data/presets";
-import { createCheckIn } from "@/domain/check-in";
 import { buildShareOptions, toggleShareOption, type ShareOption } from "@/domain/fanout";
 import { addHours } from "@/domain/time";
 import { interpretVision } from "@/domain/vision";
-import type { PostCheckInPayload } from "@/state/app-state";
 import { useAppState } from "@/state/AppStateProvider";
-import { useUi } from "@/state/UiProvider";
-import { CaptureStep } from "./CaptureStep";
+import { useCheckInGateway } from "@/state/CheckInGatewayProvider";
+import type { Flavor } from "@/types/domain";
+import { CaptureStep, type CaptureSource } from "./CaptureStep";
 import { DetailsFields } from "./DetailsFields";
 import { IdentifyPanel } from "./IdentifyPanel";
 import { ShareStep } from "./ShareStep";
-import { canContinue, initialDraft, priceToCents, type CheckInDraft } from "./draft";
+import { inferRetroHours } from "./check-in-payload";
+import { canContinue, initialDraft, type CheckInDraft } from "./draft";
+import { usePhotoCaptureActions } from "./usePhotoCapture";
+import { usePostSubmission } from "./usePostCheckIn";
 
-const SCAN_MS = 1600;
+const SCAN_MS = 1200;
 const STEP_TITLES = ["Snap Your Can", "Confirm Flavor", "Share To"] as const;
-
-function buildPayload(input: {
-  readonly draft: CheckInDraft;
-  readonly options: readonly ShareOption[];
-  readonly seq: number;
-  readonly nowIso: string;
-}): PostCheckInPayload {
-  const { draft, options, seq, nowIso } = input;
-  const checkIn = createCheckIn({
-    id: `ci-new-${seq}`,
-    memberId: ME_ID,
-    brand: draft.brand,
-    flavorId: draft.flavorId,
-    requestedFlavorName: draft.flavorId === null ? (draft.request?.name.trim() ?? null) : null,
-    volumeMl: draft.volumeMl,
-    rating: draft.rating,
-    priceCents: priceToCents(draft.priceText),
-    caption: draft.caption.trim(),
-    consumedAt: addHours(nowIso, -draft.retroHours),
-    postedAt: nowIso,
-    scene: draft.preset.scene,
-    unverified: draft.unverified,
-  });
-  const shares = options
-    .filter((o) => o.selected)
-    .map((o) => ({ checkInId: checkIn.id, targetType: o.targetType, targetId: o.targetId }));
-  const flavorRequest =
-    draft.flavorId === null && draft.request !== null
-      ? { name: draft.request.name.trim(), series: draft.request.series }
-      : null;
-  return { checkIn, shares, flavorRequest };
-}
 
 function StepDots({ step }: { readonly step: number }) {
   return (
@@ -67,93 +37,98 @@ function StepDots({ step }: { readonly step: number }) {
   );
 }
 
-function FlowFooter({
-  draft,
-  options,
-  onContinue,
-  onPost,
-}: {
+function FlowFooter(input: {
   readonly draft: CheckInDraft | null;
   readonly options: readonly ShareOption[] | null;
+  readonly posting: boolean;
   readonly onContinue: () => void;
   readonly onPost: () => void;
 }) {
-  if (draft === null) return null;
-  if (options === null) {
+  if (input.draft === null) return null;
+  if (input.options === null) {
     return (
       <button
         type="button"
         className="btn-primary w-full"
-        disabled={!canContinue(draft)}
-        onClick={onContinue}
+        disabled={!canContinue(input.draft)}
+        onClick={input.onContinue}
       >
         Continue
       </button>
     );
   }
   return (
-    <button type="button" className="btn-primary w-full" onClick={onPost}>
-      Post Check-In
+    <button
+      type="button"
+      className="btn-primary w-full"
+      disabled={input.posting}
+      onClick={input.onPost}
+    >
+      {input.posting ? "Posting..." : "Post Check-In"}
     </button>
   );
 }
 
-type CheckInController = ReturnType<typeof useCheckInState>;
+function useCatalogList(): readonly Flavor[] {
+  const gateway = useCheckInGateway();
+  const [catalog, setCatalog] = useState<readonly Flavor[]>(FLAVORS);
 
-function CheckInSteps({ step, ctrl }: { readonly step: number; readonly ctrl: CheckInController }) {
-  if (step === 0) {
-    return (
-      <CaptureStep
-        scanning={ctrl.scanning}
-        nonCan={ctrl.nonCan}
-        onPick={ctrl.setScanning}
-        onRetake={() => ctrl.setNonCan(null)}
-        onPostAnyway={ctrl.postAnyway}
-      />
-    );
-  }
-  if (step === 1 && ctrl.draft !== null) {
-    return (
-      <div className="flex flex-col gap-5">
-        <IdentifyPanel draft={ctrl.draft} onChange={ctrl.setDraft} />
-        <DetailsFields draft={ctrl.draft} onChange={ctrl.setDraft} />
-      </div>
-    );
-  }
-  if (step === 2 && ctrl.options !== null) {
-    return <ShareStep options={ctrl.options} onToggle={ctrl.toggleShare} />;
-  }
-  return null;
+  useEffect(() => {
+    const controller = new AbortController();
+    void gateway
+      .listCatalog(controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted && res.ok && res.flavors.length > 0) {
+          setCatalog(res.flavors);
+        }
+      })
+      .catch((error) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      });
+    return () => controller.abort();
+  }, [gateway]);
+
+  return catalog;
 }
 
-function useVisionScan(opts: {
-  readonly scanning: SamplePreset | null;
-  readonly setScanning: (v: SamplePreset | null) => void;
-  readonly setNonCan: (v: SamplePreset | null) => void;
+function usePresetScan(opts: {
+  readonly scanning: CaptureSource | null;
+  readonly catalog: readonly Flavor[];
+  readonly setScanning: (v: CaptureSource | null) => void;
+  readonly setNonCan: (v: CaptureSource | null) => void;
   readonly setDraft: (v: CheckInDraft | null) => void;
 }) {
-  const { scanning, setScanning, setNonCan, setDraft } = opts;
+  const { scanning, catalog, setScanning, setNonCan, setDraft } = opts;
   useEffect(() => {
-    if (scanning === null) return undefined;
+    if (scanning === null || scanning.previewUrl !== null) return undefined;
     const timer = window.setTimeout(() => {
-      const result = interpretVision(scanning.visionResponse, FLAVORS);
+      const result = interpretVision(scanning.preset.visionResponse, catalog);
       if (result.kind === "non_can") setNonCan(scanning);
-      else
-        setDraft(initialDraft({ preset: scanning, result, catalog: FLAVORS, unverified: false }));
+      else setDraft(initialDraft({ preset: scanning.preset, result, catalog, unverified: false }));
       setScanning(null);
     }, SCAN_MS);
     return () => window.clearTimeout(timer);
-  }, [scanning, setScanning, setNonCan, setDraft]);
+  }, [scanning, catalog, setScanning, setNonCan, setDraft]);
 }
 
-function unverifiedDraftFor(preset: SamplePreset): CheckInDraft {
-  return initialDraft({ preset, result: { kind: "non_can" }, catalog: FLAVORS, unverified: true });
+function unverifiedDraftFrom(
+  source: CaptureSource,
+  catalog: readonly Flavor[],
+  capture: ReturnType<typeof usePhotoCaptureActions>,
+) {
+  const photo = capture.capturedPhoto;
+  return initialDraft({
+    preset: source.preset,
+    result: { kind: "non_can" },
+    catalog,
+    unverified: true,
+    uploadedPhoto: photo,
+    retroHours:
+      photo === null ? 0 : inferRetroHours(photo.exifCapturedAt, new Date().toISOString()),
+  });
 }
 
-function shareTargetsFor(
-  draft: CheckInDraft,
-  state: ReturnType<typeof useAppState>["state"],
-): readonly ShareOption[] {
+function shareOptionsFor(draft: CheckInDraft, state: ReturnType<typeof useAppState>["state"]) {
   const consumedAt = addHours(state.nowIso, -draft.retroHours);
   return buildShareOptions(
     { memberId: ME_ID, brand: draft.brand, consumedAt },
@@ -162,55 +137,150 @@ function shareTargetsFor(
   );
 }
 
-function useCheckInState(onClose: () => void) {
-  const { state, dispatch } = useAppState();
-  const { showToast } = useUi();
-  const [scanning, setScanning] = useState<SamplePreset | null>(null);
-  const [nonCan, setNonCan] = useState<SamplePreset | null>(null);
+function buildFlowHandlers(ctx: {
+  readonly state: ReturnType<typeof useAppState>["state"];
+  readonly catalog: readonly Flavor[];
+  readonly nonCan: CaptureSource | null;
+  readonly draft: CheckInDraft | null;
+  readonly options: readonly ShareOption[] | null;
+  readonly capture: ReturnType<typeof usePhotoCaptureActions>;
+  readonly submit: ReturnType<typeof usePostSubmission>;
+  readonly setScanning: (v: CaptureSource | null) => void;
+  readonly setNonCan: (v: CaptureSource | null) => void;
+  readonly setDraft: (v: CheckInDraft | null) => void;
+  readonly setOptions: (v: readonly ShareOption[] | null) => void;
+}) {
+  return {
+    goShare: () => {
+      if (ctx.draft === null) return;
+      ctx.submit.clearPostError();
+      ctx.setOptions(shareOptionsFor(ctx.draft, ctx.state));
+    },
+    pickPreset: (preset: SamplePreset) => {
+      ctx.capture.clearCapture();
+      ctx.setScanning({ preset, previewUrl: null });
+    },
+    retake: () => {
+      ctx.capture.clearCapture();
+      ctx.setNonCan(null);
+    },
+    postAnyway: () => {
+      if (ctx.nonCan !== null) {
+        ctx.setDraft(unverifiedDraftFrom(ctx.nonCan, ctx.catalog, ctx.capture));
+      }
+      ctx.setNonCan(null);
+    },
+    toggleShare: (key: string) => {
+      if (ctx.options !== null) ctx.setOptions(toggleShareOption(ctx.options, key));
+    },
+  };
+}
+
+function useCheckInController(onClose: () => void) {
+  const { state } = useAppState();
+  const catalog = useCatalogList();
+  const [scanning, setScanning] = useState<CaptureSource | null>(null);
+  const [nonCan, setNonCan] = useState<CaptureSource | null>(null);
   const [draft, setDraft] = useState<CheckInDraft | null>(null);
   const [options, setOptions] = useState<readonly ShareOption[] | null>(null);
-  useVisionScan({ scanning, setScanning, setNonCan, setDraft });
-  const goShare = () => draft !== null && setOptions(shareTargetsFor(draft, state));
-  const postAnyway = () => {
-    if (nonCan !== null) setDraft(unverifiedDraftFor(nonCan));
-    setNonCan(null);
-  };
-  const toggleShare = (key: string) => options && setOptions(toggleShareOption(options, key));
-  const post = () => {
-    if (draft === null || options === null) return;
-    const payload = buildPayload({ draft, options, seq: state.seq, nowIso: state.nowIso });
-    dispatch({ type: "post_check_in", payload });
-    showToast(
-      `Check-In posted to ${payload.shares.length} place${payload.shares.length === 1 ? "" : "s"}`,
-    );
-    onClose();
-  };
-  return {
-    scanning,
-    setScanning,
+
+  usePresetScan({ scanning, catalog, setScanning, setNonCan, setDraft });
+  const capture = usePhotoCaptureActions({ catalog, setScanning, setNonCan, setDraft });
+  const submit = usePostSubmission({ draft, options, onClose });
+  const handlers = buildFlowHandlers({
+    state,
+    catalog,
     nonCan,
+    draft,
+    options,
+    capture,
+    submit,
+    setScanning,
     setNonCan,
+    setDraft,
+    setOptions,
+  });
+
+  return {
+    catalog,
+    scanning,
+    nonCan,
     draft,
     setDraft,
     options,
     setOptions,
-    goShare,
-    postAnyway,
-    toggleShare,
-    post,
+    submit,
+    capture,
+    ...handlers,
   };
 }
 
+function ShareStepWithError(input: {
+  readonly options: readonly ShareOption[];
+  readonly postError: string | null;
+  readonly onToggle: (key: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      {input.postError !== null && (
+        <p className="rounded-xl border border-status-dispute/40 bg-status-dispute/10 p-3 text-xs text-status-dispute">
+          {input.postError}
+        </p>
+      )}
+      <ShareStep options={input.options} onToggle={input.onToggle} />
+    </div>
+  );
+}
+
+function CheckInBody({
+  ctrl,
+  step,
+}: {
+  readonly ctrl: ReturnType<typeof useCheckInController>;
+  readonly step: number;
+}) {
+  if (step === 0) {
+    return (
+      <CaptureStep
+        scanning={ctrl.scanning}
+        nonCan={ctrl.nonCan}
+        error={ctrl.capture.error}
+        onUploadFile={(file) => void ctrl.capture.uploadFile(file)}
+        onManualFallback={ctrl.capture.capturedPhoto === null ? null : ctrl.capture.enterManual}
+        onPick={ctrl.pickPreset}
+        onRetake={ctrl.retake}
+        onPostAnyway={ctrl.postAnyway}
+      />
+    );
+  }
+  if (step === 1 && ctrl.draft !== null) {
+    return (
+      <div className="flex flex-col gap-5">
+        <IdentifyPanel draft={ctrl.draft} catalog={ctrl.catalog} onChange={ctrl.setDraft} />
+        <DetailsFields draft={ctrl.draft} onChange={ctrl.setDraft} />
+      </div>
+    );
+  }
+  return ctrl.options === null ? null : (
+    <ShareStepWithError
+      options={ctrl.options}
+      postError={ctrl.submit.postError}
+      onToggle={ctrl.toggleShare}
+    />
+  );
+}
+
 export function CheckInFlow({ onClose }: { readonly onClose: () => void }) {
-  const ctrl = useCheckInState(onClose);
+  const ctrl = useCheckInController(onClose);
   const step = ctrl.options !== null ? 2 : ctrl.draft !== null ? 1 : 0;
   const footer =
     ctrl.draft === null ? undefined : (
       <FlowFooter
         draft={ctrl.draft}
         options={ctrl.options}
+        posting={ctrl.submit.posting}
         onContinue={ctrl.goShare}
-        onPost={ctrl.post}
+        onPost={() => void ctrl.submit.post()}
       />
     );
   return (
@@ -231,7 +301,7 @@ export function CheckInFlow({ onClose }: { readonly onClose: () => void }) {
           <ArrowLeft className="h-3.5 w-3.5" /> Back
         </button>
       )}
-      <CheckInSteps step={step} ctrl={ctrl} />
+      <CheckInBody ctrl={ctrl} step={step} />
     </Sheet>
   );
 }

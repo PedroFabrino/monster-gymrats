@@ -6,7 +6,8 @@ export interface PublicEnv {
   readonly supabaseAnonKey: string | null;
 }
 
-function emptyToUndefined(value: string | undefined): string | undefined {
+/** Normalizes blank env strings to undefined so Zod defaults and optional checks apply cleanly. */
+export function emptyToUndefined(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
   const trimmed = value.trim();
   return trimmed.length === 0 ? undefined : trimmed;

@@ -1,21 +1,23 @@
 "use client";
 
-import { Barcode, CheckCircle2, HelpCircle } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { CheckCircle2, HelpCircle } from "lucide-react";
+import { useState } from "react";
 import type { Flavor } from "@/types/domain";
 import { BadgeChip } from "@/components/ui/BadgeChip";
 import { CanArt } from "@/components/ui/CanArt";
-import { FLAVORS } from "@/data/flavors";
 import { lookupBarcode, type VisionCandidate } from "@/domain/vision";
-import { flavorById } from "@/state/selectors";
+import { BarcodeScanner } from "./BarcodeScanner";
 import { CatalogSearch, RequestForm } from "./IdentifyExtras";
 import { withFlavor, type CheckInDraft } from "./draft";
 
-type BarcodeState = "idle" | "scanning" | "found" | "missing" | "manual";
-
 interface PanelProps {
   readonly draft: CheckInDraft;
+  readonly catalog: readonly Flavor[];
   readonly onChange: (draft: CheckInDraft) => void;
+}
+
+function findFlavorIn(catalog: readonly Flavor[], id: string | null): Flavor | undefined {
+  return id === null ? undefined : catalog.find((f) => f.id === id);
 }
 
 function MatchStatusText({
@@ -42,7 +44,7 @@ function MatchStatusText({
   if (result.kind === "low_confidence") {
     return (
       <p className="text-sm font-bold text-status-unverified">
-        Low confidence. Too dark to be sure.
+        Low confidence. Confirm flavor or scan barcode.
       </p>
     );
   }
@@ -54,10 +56,12 @@ function MatchStatusText({
 
 function CandidateChips({
   candidates,
+  catalog,
   selectedId,
   onSelect,
 }: {
   readonly candidates: readonly VisionCandidate[];
+  readonly catalog: readonly Flavor[];
   readonly selectedId: string | null;
   readonly onSelect: (flavor: Flavor) => void;
 }) {
@@ -65,7 +69,7 @@ function CandidateChips({
   return (
     <div className="no-scrollbar flex gap-2 overflow-x-auto">
       {candidates.map((c) => {
-        const f = flavorById(c.flavorId);
+        const f = findFlavorIn(catalog, c.flavorId);
         if (f === undefined) return null;
         const active = selectedId === f.id;
         return (
@@ -81,68 +85,6 @@ function CandidateChips({
         );
       })}
     </div>
-  );
-}
-
-function barcodeButtonLabel(state: BarcodeState): string {
-  if (state === "scanning") return "Scanning barcode...";
-  if (state === "missing") return "No barcode match. Try again";
-  return "Scan Barcode";
-}
-
-function ManualBarcodeForm({ onResolve }: { readonly onResolve: (code: string) => void }) {
-  const [code, setCode] = useState("");
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    onResolve(code);
-  };
-  return (
-    <form onSubmit={submit} className="flex gap-2">
-      <input
-        className="input metric flex-1"
-        value={code}
-        onChange={(e) => setCode(e.target.value)}
-        placeholder="Enter UPC/EAN (e.g. 070910166299)"
-        aria-label="Barcode number"
-      />
-      <button type="submit" className="btn-primary !px-4 !text-sm">
-        Lookup
-      </button>
-    </form>
-  );
-}
-
-function BarcodeControl({
-  draft,
-  barcodeState,
-  setBarcodeState,
-  onChange,
-}: PanelProps & {
-  readonly barcodeState: BarcodeState;
-  readonly setBarcodeState: (next: BarcodeState) => void;
-}) {
-  if (barcodeState === "found") return null;
-  const resolveCode = (rawCode: string) => {
-    const found = lookupBarcode(rawCode, FLAVORS);
-    setBarcodeState(found === null ? "missing" : "found");
-    if (found !== null) onChange(withFlavor(draft, found));
-  };
-  if (barcodeState === "manual") return <ManualBarcodeForm onResolve={resolveCode} />;
-  const scan = () => {
-    const presetCode = draft.preset.barcode;
-    if (presetCode === null) return setBarcodeState("manual");
-    setBarcodeState("scanning");
-    window.setTimeout(() => resolveCode(presetCode), 1200);
-  };
-  return (
-    <button
-      type="button"
-      className="btn-ghost"
-      onClick={scan}
-      disabled={barcodeState === "scanning"}
-    >
-      <Barcode className="h-4 w-4 text-volt" /> {barcodeButtonLabel(barcodeState)}
-    </button>
   );
 }
 
@@ -169,46 +111,58 @@ function ResultHeader({
         </p>
         <div className="mt-1 flex flex-wrap gap-1">
           {draft.brand !== "monster" && <BadgeChip kind="offbrand">Off-Brand</BadgeChip>}
-          {draft.unverified && <BadgeChip kind="unverified">Unverified Can</BadgeChip>}
+          {draft.unverified && <BadgeChip kind="unverified">⚠️ Unverified Can</BadgeChip>}
         </div>
       </div>
     </div>
   );
 }
 
-function ResultCard({ draft, onChange }: PanelProps) {
-  const [barcodeState, setBarcodeState] = useState<BarcodeState>("idle");
+function ResultCard({ draft, catalog, onChange }: PanelProps) {
+  const [barcodeStatus, setBarcodeStatus] = useState<"idle" | "found" | "missing">("idle");
   const { result } = draft;
-  const flavor = flavorById(draft.flavorId);
+  const flavor = findFlavorIn(catalog, draft.flavorId);
   const candidates =
     result.kind === "match"
       ? result.runnersUp
       : result.kind === "low_confidence"
         ? result.candidates
         : [];
+  const presetBarcode = draft.preset.barcode;
+  const tryPresetBarcode =
+    draft.uploadedPhoto === null && presetBarcode !== null && barcodeStatus === "idle"
+      ? () => {
+          const found = lookupBarcode(presetBarcode, catalog);
+          setBarcodeStatus(found === null ? "missing" : "found");
+          if (found !== null) onChange({ ...withFlavor(draft, found), unverified: false });
+        }
+      : null;
+
   return (
     <div className="flex flex-col gap-3">
-      <ResultHeader draft={draft} flavor={flavor} barcodeFound={barcodeState === "found"} />
+      <ResultHeader draft={draft} flavor={flavor} barcodeFound={barcodeStatus === "found"} />
       <CandidateChips
         candidates={candidates}
+        catalog={catalog}
         selectedId={draft.flavorId}
         onSelect={(f) => onChange(withFlavor(draft, f))}
       />
-      <BarcodeControl
-        draft={draft}
-        barcodeState={barcodeState}
-        setBarcodeState={setBarcodeState}
-        onChange={onChange}
-      />
+      {barcodeStatus !== "found" && (
+        <BarcodeScanner
+          onFlavorResolved={(found) => onChange({ ...withFlavor(draft, found), unverified: false })}
+          onStatusChange={setBarcodeStatus}
+          onTryPresetBarcode={tryPresetBarcode}
+        />
+      )}
     </div>
   );
 }
 
-export function IdentifyPanel({ draft, onChange }: PanelProps) {
+export function IdentifyPanel({ draft, catalog, onChange }: PanelProps) {
   return (
     <div className="flex flex-col gap-3">
-      <ResultCard draft={draft} onChange={onChange} />
-      <CatalogSearch draft={draft} onChange={onChange} />
+      <ResultCard draft={draft} catalog={catalog} onChange={onChange} />
+      <CatalogSearch draft={draft} catalog={catalog} onChange={onChange} />
       <RequestForm draft={draft} onChange={onChange} />
     </div>
   );

@@ -7,6 +7,7 @@ import { CanPhoto } from "@/components/ui/CanArt";
 import { StarRating } from "@/components/ui/Controls";
 import { FlavorPill } from "@/components/ui/FlavorPill";
 import { formatPrice } from "@/domain/check-in";
+import { isSafeRasterImageDataUrl } from "@/domain/image-fingerprint";
 import { formatRelative, hoursBetween } from "@/domain/time";
 import { useAppState } from "@/state/AppStateProvider";
 import { flavorById, memberById } from "@/state/selectors";
@@ -27,14 +28,18 @@ function hasAnyBadge(checkIn: CheckIn): boolean {
 
 function CheckInBadges({ checkIn }: { readonly checkIn: CheckIn }) {
   const retroHours = Math.round(hoursBetween(checkIn.consumedAt, checkIn.postedAt));
+  const retroLabel =
+    checkIn.exifCapturedAt !== undefined && retroHours < 1
+      ? "Retroactive • EXIF"
+      : `Retroactive • ${retroHours}h ago`;
   return (
     <div className="flex flex-wrap gap-1.5">
-      {checkIn.retroactive && <BadgeChip kind="retro">Retroactive • {retroHours}h ago</BadgeChip>}
+      {checkIn.retroactive && <BadgeChip kind="retro">{retroLabel}</BadgeChip>}
       {checkIn.brand !== "monster" && (
         <BadgeChip kind="offbrand">Off-Brand / Traitor Can</BadgeChip>
       )}
       {checkIn.status === "pending_flavor" && <BadgeChip kind="pending">Pending Flavor</BadgeChip>}
-      {checkIn.unverified && <BadgeChip kind="unverified">Unverified Can</BadgeChip>}
+      {checkIn.unverified && <BadgeChip kind="unverified">⚠️ Unverified Can</BadgeChip>}
       {checkIn.dispute?.status === "open" && <BadgeChip kind="disputed">BS Disputed</BadgeChip>}
       {checkIn.status === "voided" && <BadgeChip kind="voided">Voided</BadgeChip>}
     </div>
@@ -76,6 +81,39 @@ function CheckInHeader({
   );
 }
 
+function heroAltText(checkIn: CheckIn, flavor: Flavor | undefined): string {
+  return flavor?.name ?? checkIn.requestedFlavorName ?? "Can Check-In";
+}
+
+function CheckInHeroImage({
+  checkIn,
+  flavor,
+}: {
+  readonly checkIn: CheckIn;
+  readonly flavor: Flavor | undefined;
+}) {
+  const photoUrl = checkIn.photoDataUrl;
+  if (isSafeRasterImageDataUrl(photoUrl)) {
+    const voidCls = checkIn.status === "voided" ? "opacity-60 grayscale" : "";
+    return (
+      <img
+        src={photoUrl}
+        alt={heroAltText(checkIn, flavor)}
+        className={`aspect-[4/3] w-full object-cover ${voidCls}`}
+      />
+    );
+  }
+  return (
+    <CanPhoto
+      scene={checkIn.scene}
+      color={flavor?.color ?? PENDING_COLOR}
+      accent={flavor?.accent ?? "#0A0B0E"}
+      className="aspect-[4/3] w-full"
+      voided={checkIn.status === "voided"}
+    />
+  );
+}
+
 function CheckInPhotoFrame({
   checkIn,
   flavor,
@@ -86,13 +124,7 @@ function CheckInPhotoFrame({
   const price = formatPrice(checkIn.priceCents);
   return (
     <div className="relative">
-      <CanPhoto
-        scene={checkIn.scene}
-        color={flavor?.color ?? PENDING_COLOR}
-        accent={flavor?.accent ?? "#0A0B0E"}
-        className="aspect-[4/3] w-full"
-        voided={checkIn.status === "voided"}
-      />
+      <CheckInHeroImage checkIn={checkIn} flavor={flavor} />
       <div className="absolute inset-x-3 bottom-3 flex items-end justify-between gap-2">
         {flavor !== undefined ? (
           <FlavorPill flavor={flavor} volumeMl={checkIn.volumeMl} />

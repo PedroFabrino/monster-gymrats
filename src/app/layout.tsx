@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { AppStateProvider } from "@/state/AppStateProvider";
 import { AuthProvider } from "@/state/AuthProvider";
+import { CheckInGatewayProvider } from "@/state/CheckInGatewayProvider";
 import { UiProvider } from "@/state/UiProvider";
 import "./globals.css";
 
@@ -27,9 +28,11 @@ export default function RootLayout({ children }: { readonly children: ReactNode 
       <body>
         <AppStateProvider>
           <AuthProvider>
-            <UiProvider>
-              <AppShell>{children}</AppShell>
-            </UiProvider>
+            <CheckInGatewayProvider>
+              <UiProvider>
+                <AppShell>{children}</AppShell>
+              </UiProvider>
+            </CheckInGatewayProvider>
           </AuthProvider>
         </AppStateProvider>
       </body>

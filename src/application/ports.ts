@@ -1,5 +1,16 @@
 import type { AuthUser, OAuthProvider } from "@/domain/auth";
-import type { Member, ProfileUpdate } from "@/types/domain";
+import type { CreateCheckInInput } from "@/domain/check-in";
+import type { ImageMimeType } from "@/domain/image-fingerprint";
+import type { IdentifyResult, VisionDetection } from "@/domain/vision";
+import type {
+  Brand,
+  CatalogFlavorRequest,
+  Flavor,
+  Member,
+  PhotoFingerprint,
+  ProfileUpdate,
+  StoredCheckIn,
+} from "@/types/domain";
 
 export interface AuthSessionGateway {
   getCurrentUser(): Promise<AuthUser | null>;
@@ -16,6 +27,104 @@ export interface AuthCodeExchangeGateway {
 
 export interface AuthSignOutGateway {
   signOut(): Promise<void>;
+}
+
+export interface Clock {
+  nowIso(): string;
+}
+
+export interface IdGenerator {
+  nextId(): string;
+}
+
+export interface VisionAnalyzeInput {
+  readonly photoDataUrl: string;
+  readonly catalogPrompt: string;
+}
+
+export interface VisionGateway {
+  analyzeCanPhoto(input: VisionAnalyzeInput, signal?: AbortSignal): Promise<VisionDetection>;
+}
+
+export interface CatalogSeedPayload {
+  readonly brands: readonly Brand[];
+  readonly flavors: readonly Flavor[];
+}
+
+export interface MergedFlavorRequestOutcome {
+  readonly request: CatalogFlavorRequest;
+  readonly upgradedCheckInsCount?: number;
+}
+
+export interface CatalogRepository {
+  listBrands(): Promise<readonly Brand[]>;
+  listFlavors(): Promise<readonly Flavor[]>;
+  findFlavorById(id: string): Promise<Flavor | null>;
+  upsertCanonicalSeed(seed: CatalogSeedPayload): Promise<void>;
+  createProvisionalEntry(input: {
+    readonly flavor: Flavor;
+    readonly request: CatalogFlavorRequest;
+  }): Promise<{ readonly provisionalFlavor: Flavor; readonly request: CatalogFlavorRequest }>;
+  findFlavorRequestById(id: string): Promise<CatalogFlavorRequest | null>;
+  markFlavorRequestMerged(input: {
+    readonly requestId: string;
+    readonly provisionalFlavorId: string;
+    readonly targetFlavorId: string;
+  }): Promise<MergedFlavorRequestOutcome>;
+}
+
+export interface PhotoStorageGateway {
+  uploadCheckInPhoto(input: {
+    readonly memberId: string;
+    readonly checkInId: string;
+    readonly mimeType: ImageMimeType;
+    readonly bytes: Uint8Array;
+  }): Promise<string | null>;
+}
+
+export interface CheckInRepository {
+  findAllPhotoFingerprints(): Promise<readonly PhotoFingerprint[]>;
+  createCheckIn(record: StoredCheckIn): Promise<StoredCheckIn>;
+  listByMember(memberId: string): Promise<readonly StoredCheckIn[]>;
+  reassignFlavorForPendingCheckIns(input: {
+    readonly fromFlavorId: string;
+    readonly toFlavor: Flavor;
+  }): Promise<number>;
+}
+
+export type CatalogListResponse =
+  | { readonly ok: true; readonly brands: readonly Brand[]; readonly flavors: readonly Flavor[] }
+  | { readonly ok: false; readonly message: string };
+
+export type VisionIdentifyResponse =
+  | {
+      readonly ok: true;
+      readonly mode: "vision";
+      readonly detection: VisionDetection;
+      readonly result: IdentifyResult;
+    }
+  | { readonly ok: false; readonly message: string };
+
+export type BarcodeIdentifyResponse =
+  | { readonly ok: true; readonly mode: "barcode"; readonly flavor: Flavor | null }
+  | { readonly ok: false; readonly message: string };
+
+export type CreateCheckInClientOutcome =
+  | {
+      readonly ok: true;
+      readonly checkIn: StoredCheckIn;
+      readonly flavorRequest: CatalogFlavorRequest | null;
+    }
+  | { readonly ok: false; readonly code: string; readonly message: string };
+
+export interface BrowserCheckInGateway {
+  listCatalog(signal?: AbortSignal): Promise<CatalogListResponse>;
+  identifyByVision(photoDataUrl: string, signal?: AbortSignal): Promise<VisionIdentifyResponse>;
+  identifyByBarcode(barcode: string, signal?: AbortSignal): Promise<BarcodeIdentifyResponse>;
+  createCheckIn(
+    input: CreateCheckInInput,
+    signal?: AbortSignal,
+  ): Promise<CreateCheckInClientOutcome>;
 }
 
 export type SessionLoadResult =

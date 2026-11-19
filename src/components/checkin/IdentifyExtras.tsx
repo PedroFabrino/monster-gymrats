@@ -2,8 +2,8 @@
 
 import { PackagePlus, Search } from "lucide-react";
 import { useState } from "react";
-import type { Flavor, FlavorSeries } from "@/types/domain";
-import { FLAVORS } from "@/data/flavors";
+import { CANONICAL_BRANDS } from "@/data/flavors";
+import type { BrandId, Flavor, FlavorSeries } from "@/types/domain";
 import { withFlavor, type CheckInDraft } from "./draft";
 
 const REQUEST_SERIES: readonly FlavorSeries[] = [
@@ -14,18 +14,20 @@ const REQUEST_SERIES: readonly FlavorSeries[] = [
   "Java",
   "Reserve",
   "Nitro",
+  "Off-Brand",
 ];
 
 interface PanelProps {
   readonly draft: CheckInDraft;
+  readonly catalog: readonly Flavor[];
   readonly onChange: (draft: CheckInDraft) => void;
 }
 
-export function CatalogSearch({ draft, onChange }: PanelProps) {
+export function CatalogSearch({ draft, catalog, onChange }: PanelProps) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
   const matches: readonly Flavor[] =
-    q === "" ? [] : FLAVORS.filter((f) => f.name.toLowerCase().includes(q)).slice(0, 6);
+    q === "" ? [] : catalog.filter((f) => f.name.toLowerCase().includes(q)).slice(0, 6);
   return (
     <div>
       <label className="relative block">
@@ -61,40 +63,78 @@ export function CatalogSearch({ draft, onChange }: PanelProps) {
   );
 }
 
-function RequestFormBody({
-  name,
+function BrandSelect({
+  brand,
+  onBrand,
+}: {
+  readonly brand: BrandId;
+  readonly onBrand: (brand: BrandId) => void;
+}) {
+  return (
+    <select
+      className="input"
+      value={brand}
+      onChange={(e) => {
+        const matched = CANONICAL_BRANDS.find((b) => b.slug === e.target.value)?.slug;
+        if (matched !== undefined) onBrand(matched);
+      }}
+      aria-label="Brand"
+    >
+      {CANONICAL_BRANDS.map((b) => (
+        <option key={b.slug} value={b.slug}>
+          {b.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function SeriesSelect({
   series,
-  onName,
   onSeries,
 }: {
+  readonly series: FlavorSeries;
+  readonly onSeries: (series: FlavorSeries) => void;
+}) {
+  return (
+    <select
+      className="input"
+      value={series}
+      onChange={(e) => onSeries(REQUEST_SERIES.find((s) => s === e.target.value) ?? "Ultra")}
+      aria-label="Series"
+    >
+      {REQUEST_SERIES.map((s) => (
+        <option key={s} value={s}>
+          {s}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function RequestFormBody(input: {
+  readonly brand: BrandId;
   readonly name: string;
   readonly series: FlavorSeries;
+  readonly onBrand: (brand: BrandId) => void;
   readonly onName: (name: string) => void;
   readonly onSeries: (series: FlavorSeries) => void;
 }) {
   return (
     <div className="flex flex-col gap-2 rounded-2xl border border-series-reserve/40 bg-series-reserve/[0.06] p-3">
       <p className="eyebrow !text-series-reserve">Flavor Request</p>
+      <div className="grid grid-cols-2 gap-2">
+        <BrandSelect brand={input.brand} onBrand={input.onBrand} />
+        <SeriesSelect series={input.series} onSeries={input.onSeries} />
+      </div>
       <input
         className="input"
-        value={name}
-        onChange={(e) => onName(e.target.value)}
+        value={input.name}
+        onChange={(e) => input.onName(e.target.value)}
         placeholder="Flavor name"
         aria-label="Requested flavor name"
         maxLength={60}
       />
-      <select
-        className="input"
-        value={series}
-        onChange={(e) => onSeries(REQUEST_SERIES.find((s) => s === e.target.value) ?? "Ultra")}
-        aria-label="Series"
-      >
-        {REQUEST_SERIES.map((s) => (
-          <option key={s} value={s}>
-            {s}
-          </option>
-        ))}
-      </select>
       <p className="text-[11px] text-ink-muted">
         Your Check-In posts as Pending Flavor and joins the Dex once the request is approved.
       </p>
@@ -102,14 +142,28 @@ function RequestFormBody({
   );
 }
 
-export function RequestForm({ draft, onChange }: PanelProps) {
+function nextSeriesForBrand(brand: BrandId, current: FlavorSeries): FlavorSeries {
+  if (brand !== "monster") return "Off-Brand";
+  return current === "Off-Brand" ? "Ultra" : current;
+}
+
+interface RequestFormProps {
+  readonly draft: CheckInDraft;
+  readonly onChange: (draft: CheckInDraft) => void;
+}
+
+export function RequestForm({ draft, onChange }: RequestFormProps) {
   const request = draft.request;
   if (request === null) {
     return (
       <button
         type="button"
         onClick={() =>
-          onChange({ ...draft, flavorId: null, request: { name: "", series: "Ultra" } })
+          onChange({
+            ...draft,
+            flavorId: null,
+            request: { name: "", series: nextSeriesForBrand(draft.brand, "Ultra") },
+          })
         }
         className="flex items-center gap-1.5 self-start text-xs font-semibold text-series-reserve"
       >
@@ -117,10 +171,18 @@ export function RequestForm({ draft, onChange }: PanelProps) {
       </button>
     );
   }
+  const setBrand = (brand: BrandId) =>
+    onChange({
+      ...draft,
+      brand,
+      request: { ...request, series: nextSeriesForBrand(brand, request.series) },
+    });
   return (
     <RequestFormBody
+      brand={draft.brand}
       name={request.name}
       series={request.series}
+      onBrand={setBrand}
       onName={(name) => onChange({ ...draft, request: { ...request, name } })}
       onSeries={(series) => onChange({ ...draft, request: { ...request, series } })}
     />

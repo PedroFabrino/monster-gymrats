@@ -9,6 +9,7 @@ import type {
   Member,
   NotificationKind,
   NotificationPrefs,
+  PhotoFingerprint,
   ProfileUpdate,
   ReactionKind,
   TimelineItem,
@@ -41,12 +42,14 @@ export interface AppState {
   readonly flavorRequests: readonly FlavorRequest[];
   readonly notifications: readonly AppNotification[];
   readonly notificationPrefs: NotificationPrefs;
+  readonly uploadedFingerprints: readonly PhotoFingerprint[];
 }
 
 export interface PostCheckInPayload {
   readonly checkIn: CheckIn;
   readonly shares: readonly GroupShare[];
   readonly flavorRequest: { readonly name: string; readonly series: FlavorSeries } | null;
+  readonly fingerprint?: PhotoFingerprint | undefined;
 }
 
 export type AppAction =
@@ -87,5 +90,6 @@ export function createInitialState(): AppState {
     flavorRequests: SEED_FLAVOR_REQUESTS,
     notifications: SEED_NOTIFICATIONS,
     notificationPrefs: DEFAULT_NOTIFICATION_PREFS,
+    uploadedFingerprints: [],
   };
 }

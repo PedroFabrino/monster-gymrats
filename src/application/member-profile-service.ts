@@ -1,12 +1,11 @@
-import type { z } from "zod";
 import type { AuthUser } from "@/domain/auth";
 import { deriveMemberHandle, ProfileInputSchema } from "@/domain/profile";
 import type { Member } from "@/types/domain";
 import {
+  collectFieldErrors,
   HandleConflictError,
   UnauthorizedError,
   ValidationError,
-  type FieldErrorMap,
 } from "./errors";
 import type { AuthSessionGateway, MemberProfileRepository } from "./ports";
 
@@ -22,16 +21,6 @@ export interface MemberProfileServiceDeps {
 }
 
 const MAX_HANDLE_RETRIES = 3;
-
-function collectFieldErrors(error: z.ZodError): FieldErrorMap {
-  const grouped: Record<string, string[]> = {};
-  for (const issue of error.issues) {
-    const field = String(issue.path[0] ?? "form");
-    const list = grouped[field] ?? [];
-    grouped[field] = [...list, issue.message];
-  }
-  return grouped;
-}
 
 function resolveAvatarUrl(
   inputUrl: string | null | undefined,
@@ -90,7 +79,7 @@ export class MemberProfileService {
   private async persistWithHandleRetry(ctx: {
     readonly user: AuthUser;
     readonly existing: Member | null;
-    readonly input: z.infer<typeof ProfileInputSchema>;
+    readonly input: ReturnType<typeof ProfileInputSchema.parse>;
   }): Promise<Member> {
     const { user, existing, input } = ctx;
     const baseMember = {
