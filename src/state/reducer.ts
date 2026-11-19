@@ -1,6 +1,7 @@
-import type { NotificationKind } from "@/types/domain";
-import { ME_ID } from "@/data/mock-data";
+import type { Member, NotificationKind } from "@/types/domain";
+import { MEMBERS, ME_ID } from "@/data/mock-data";
 import { newClubId, newInviteCode } from "@/domain/club";
+import { deriveMemberHandle } from "@/domain/profile";
 import type { AppAction, AppState, ProfileUpdate } from "./app-state";
 import {
   addComment,
@@ -19,9 +20,25 @@ function updateProfile(state: AppState, profile: ProfileUpdate): AppState {
     ...state,
     members: state.members.map((m) =>
       m.id === ME_ID
-        ? { ...m, ...profile, displayName, handle: displayName.toLowerCase().replace(/\s+/g, "") }
+        ? { ...m, ...profile, displayName, handle: deriveMemberHandle(displayName) }
         : m,
     ),
+  };
+}
+
+function hydrateProfile(state: AppState, profile: Omit<Member, "id">): AppState {
+  return {
+    ...state,
+    members: state.members.map((m) => (m.id === ME_ID ? { ...m, ...profile, id: ME_ID } : m)),
+  };
+}
+
+function resetProfile(state: AppState): AppState {
+  const seedMe = MEMBERS.find((m) => m.id === ME_ID);
+  if (seedMe === undefined) return state;
+  return {
+    ...state,
+    members: state.members.map((m) => (m.id === ME_ID ? seedMe : m)),
   };
 }
 
@@ -71,10 +88,21 @@ function upvoteRequest(state: AppState, requestId: string): AppState {
   };
 }
 
-function socialReducer(state: AppState, action: AppAction): AppState {
+function profileReducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case "update_profile":
       return updateProfile(state, action.profile);
+    case "hydrate_profile":
+      return hydrateProfile(state, action.profile);
+    case "reset_profile":
+      return resetProfile(state);
+    default:
+      return state;
+  }
+}
+
+function socialReducer(state: AppState, action: AppAction): AppState {
+  switch (action.type) {
     case "create_challenge":
       return {
         ...state,
@@ -99,7 +127,7 @@ function socialReducer(state: AppState, action: AppAction): AppState {
     case "upvote_request":
       return upvoteRequest(state, action.requestId);
     default:
-      return state;
+      return profileReducer(state, action);
   }
 }
 

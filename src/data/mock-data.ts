@@ -14,6 +14,8 @@ function member(
     displayName,
     handle: displayName.toLowerCase(),
     avatarColor: opts.avatarColor,
+    avatarUrl: null,
+    timezone: "America/Sao_Paulo",
     signatureFlavorId: opts.signatureFlavorId,
   };
 }

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { AppStateProvider } from "@/state/AppStateProvider";
+import { AuthProvider } from "@/state/AuthProvider";
 import { UiProvider } from "@/state/UiProvider";
 import "./globals.css";
 
@@ -25,9 +26,11 @@ export default function RootLayout({ children }: { readonly children: ReactNode 
     <html lang="en">
       <body>
         <AppStateProvider>
-          <UiProvider>
-            <AppShell>{children}</AppShell>
-          </UiProvider>
+          <AuthProvider>
+            <UiProvider>
+              <AppShell>{children}</AppShell>
+            </UiProvider>
+          </AuthProvider>
         </AppStateProvider>
       </body>
     </html>

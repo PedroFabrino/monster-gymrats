@@ -1,7 +1,13 @@
+"use client";
+
+import { useState } from "react";
+import { pickSafeHttpUrl } from "@/domain/url";
 import type { Member } from "@/types/domain";
 
 interface AvatarProps {
-  readonly member: Pick<Member, "displayName" | "avatarColor">;
+  readonly member: Pick<Member, "displayName" | "avatarColor"> & {
+    readonly avatarUrl?: string | null;
+  };
   readonly size?: "xs" | "sm" | "md" | "lg" | "xl";
   readonly ring?: boolean;
 }
@@ -15,15 +21,29 @@ const SIZE: Readonly<Record<NonNullable<AvatarProps["size"]>, string>> = {
 };
 
 export function Avatar({ member, size = "md", ring = false }: AvatarProps) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const safeUrl = pickSafeHttpUrl(member.avatarUrl);
+  const showImage = safeUrl !== null && failedUrl !== safeUrl;
+
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-full font-display font-bold uppercase text-void ${SIZE[size]} ${ring ? "ring-2 ring-carbon" : ""}`}
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full font-display font-bold uppercase text-void ${SIZE[size]} ${ring ? "ring-2 ring-carbon" : ""}`}
       style={{
         background: `linear-gradient(140deg, ${member.avatarColor}, ${member.avatarColor}99)`,
       }}
       aria-label={member.displayName}
     >
-      {member.displayName.slice(0, 2)}
+      {showImage ? (
+        <img
+          src={safeUrl}
+          alt={member.displayName}
+          referrerPolicy="no-referrer"
+          onError={() => setFailedUrl(safeUrl)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        member.displayName.slice(0, 2)
+      )}
     </span>
   );
 }

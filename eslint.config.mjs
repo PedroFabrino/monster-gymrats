@@ -50,4 +50,14 @@ export default tseslint.config(
       "max-lines-per-function": "off",
     },
   },
+  {
+    files: ["public/sw.js"],
+    languageOptions: { globals: { ...globals.serviceworker } },
+    rules: {
+      "no-console": "error",
+      "no-var": "error",
+      "prefer-const": "error",
+      eqeqeq: "error",
+    },
+  },
 );

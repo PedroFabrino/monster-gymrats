@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Wordmark } from "./TopBar";
 
 const SCREENS: readonly { readonly href: string; readonly label: string }[] = [
+  { href: "/auth", label: "Sign In / Sign Up" },
   { href: "/join/night-shift", label: "Invite Landing & Onboarding" },
   { href: "/clubs", label: "Clubs Home" },
   { href: "/clubs/night-shift", label: "Club Timeline" },

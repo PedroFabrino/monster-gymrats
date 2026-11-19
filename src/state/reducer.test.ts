@@ -148,7 +148,13 @@ describe("appReducer", () => {
     );
     const renamed = appReducer(initial, {
       type: "update_profile",
-      profile: { displayName: " ", avatarColor: "#fff", signatureFlavorId: "ultra-zero" },
+      profile: {
+        displayName: " ",
+        avatarColor: "#ffffff",
+        avatarUrl: null,
+        timezone: "UTC",
+        signatureFlavorId: "ultra-zero",
+      },
     });
     expect(me(renamed).displayName).toBe("Rafa");
   });

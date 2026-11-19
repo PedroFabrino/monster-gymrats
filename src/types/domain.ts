@@ -24,6 +24,16 @@ export interface Member {
   readonly displayName: string;
   readonly handle: string;
   readonly avatarColor: string;
+  readonly avatarUrl: string | null;
+  readonly timezone: string;
+  readonly signatureFlavorId: string;
+}
+
+export interface ProfileUpdate {
+  readonly displayName: string;
+  readonly avatarColor: string;
+  readonly avatarUrl: string | null;
+  readonly timezone: string;
   readonly signatureFlavorId: string;
 }
 

@@ -4,7 +4,8 @@ import { Bell, Check, Chrome, MoreVertical, Plus, Share, SmartphoneNfc } from "l
 import { useEffect, useState, type ReactNode } from "react";
 import { Segmented } from "@/components/ui/Controls";
 import { Sheet } from "@/components/ui/Sheet";
-import { detectInstallPlatform, type InstallPlatform } from "@/domain/platform";
+import { type InstallPlatform } from "@/domain/platform";
+import { detectBrowserInstallPlatform } from "./browser-install-platform";
 
 const PLATFORMS: readonly { readonly value: InstallPlatform; readonly label: string }[] = [
   { value: "ios", label: "iOS Safari" },
@@ -81,8 +82,7 @@ export function InstallGuideSheet({ onClose }: { readonly onClose: () => void })
   const [platform, setPlatform] = useState<InstallPlatform>("ios");
 
   useEffect(() => {
-    const isStandalone = window.matchMedia?.("(display-mode: standalone)").matches ?? false;
-    setPlatform(detectInstallPlatform({ userAgent: navigator.userAgent, isStandalone }));
+    setPlatform(detectBrowserInstallPlatform());
   }, []);
 
   return (

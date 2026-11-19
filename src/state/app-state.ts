@@ -9,9 +9,11 @@ import type {
   Member,
   NotificationKind,
   NotificationPrefs,
+  ProfileUpdate,
   ReactionKind,
   TimelineItem,
 } from "@/types/domain";
+export type { ProfileUpdate } from "@/types/domain";
 import { CHALLENGES, CLUBS, DEMO_NOW, HOME_CLUB_ID, MEMBERS } from "@/data/mock-data";
 import { generateSeedWorld } from "@/data/seed";
 import {
@@ -41,12 +43,6 @@ export interface AppState {
   readonly notificationPrefs: NotificationPrefs;
 }
 
-export interface ProfileUpdate {
-  readonly displayName: string;
-  readonly avatarColor: string;
-  readonly signatureFlavorId: string;
-}
-
 export interface PostCheckInPayload {
   readonly checkIn: CheckIn;
   readonly shares: readonly GroupShare[];
@@ -66,6 +62,8 @@ export type AppAction =
       readonly outcome: "cleared" | "voided";
     }
   | { readonly type: "update_profile"; readonly profile: ProfileUpdate }
+  | { readonly type: "hydrate_profile"; readonly profile: Omit<Member, "id"> }
+  | { readonly type: "reset_profile" }
   | { readonly type: "create_challenge"; readonly challenge: Omit<Challenge, "id"> }
   | { readonly type: "toggle_join_challenge"; readonly challengeId: string }
   | { readonly type: "create_club"; readonly name: string }

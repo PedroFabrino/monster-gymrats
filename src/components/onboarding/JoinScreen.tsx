@@ -1,24 +1,24 @@
 "use client";
 
-import { ArrowRight, Download, Mail } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Club, Member } from "@/types/domain";
+import { AuthPanel } from "@/components/auth/AuthPanel";
 import { Wordmark } from "@/components/shell/TopBar";
 import { Avatar } from "@/components/ui/Avatar";
 import { MONSTER_FLAVORS } from "@/data/flavors";
+import type { AuthUser } from "@/domain/auth";
+import { detectBrowserTimezone } from "@/domain/profile";
 import type { ProfileUpdate } from "@/state/app-state";
 import { useAppState } from "@/state/AppStateProvider";
+import { useAuth } from "@/state/AuthProvider";
 import { clubDexCells } from "@/state/dex-selectors";
 import { useMe } from "@/state/hooks";
 import { useUi } from "@/state/UiProvider";
 import { FlairFields } from "./FlairFields";
-
-const PROVIDERS = [
-  { id: "google", label: "Continue with Google", cls: "bg-white text-void" },
-  { id: "discord", label: "Continue with Discord", cls: "bg-[#5865F2] text-white" },
-] as const;
+import { useProfileSave } from "./useProfileSave";
 
 function InvalidInviteView() {
   return (
@@ -60,62 +60,36 @@ function InviteCard({
   );
 }
 
-function AuthButtons({
-  onAuth,
-  onInstall,
-}: {
-  readonly onAuth: () => void;
-  readonly onInstall: () => void;
-}) {
-  return (
-    <div className="mt-auto flex flex-col gap-2.5 pt-8">
-      {PROVIDERS.map((p) => (
-        <button
-          key={p.id}
-          type="button"
-          className={`press flex h-12 items-center justify-center rounded-xl text-sm font-semibold ${p.cls}`}
-          onClick={onAuth}
-        >
-          {p.label}
-        </button>
-      ))}
-      <button type="button" className="btn-ghost h-12" onClick={onAuth}>
-        <Mail className="h-4 w-4" /> Continue with Email
-      </button>
-      <button
-        type="button"
-        className="mt-2 flex items-center justify-center gap-1.5 text-xs text-ink-muted hover:text-ink"
-        onClick={onInstall}
-      >
-        <Download className="h-3.5 w-3.5" /> How to install the app
-      </button>
-    </div>
-  );
-}
-
 function FlairStep({
   clubName,
   profile,
+  saving,
+  error,
   onChange,
   onEnter,
 }: {
   readonly clubName: string;
   readonly profile: ProfileUpdate;
+  readonly saving: boolean;
+  readonly error: string | null;
   readonly onChange: (next: ProfileUpdate) => void;
   readonly onEnter: () => void;
 }) {
   return (
-    <div className="animate-fade-in mt-8 flex flex-1 flex-col">
-      <p className="eyebrow">Step 2 of 2</p>
-      <h1 className="mb-6 font-display text-3xl font-extrabold uppercase">Set your flair</h1>
+    <div className="animate-fade-in mt-8 flex flex-1 flex-col gap-4">
+      <div>
+        <p className="eyebrow">Step 2 of 2</p>
+        <h1 className="mt-1 font-display text-3xl font-extrabold uppercase">Set your flair</h1>
+      </div>
       <FlairFields value={profile} onChange={onChange} />
+      {error !== null && <p className="text-xs text-status-dispute">{error}</p>}
       <button
         type="button"
         className="btn-primary mt-auto w-full"
-        disabled={profile.displayName.trim() === ""}
+        disabled={saving || profile.displayName.trim() === ""}
         onClick={onEnter}
       >
-        Enter {clubName} <ArrowRight className="h-4 w-4" />
+        {saving ? "Saving..." : `Enter ${clubName}`} <ArrowRight className="h-4 w-4" />
       </button>
     </div>
   );
@@ -123,59 +97,145 @@ function FlairStep({
 
 function InviteStep({
   club,
-  onAuth,
+  onAuthenticated,
+  onDemoContinue,
   onInstall,
 }: {
   readonly club: Club;
-  readonly onAuth: () => void;
+  readonly onAuthenticated: () => void;
+  readonly onDemoContinue: () => void;
   readonly onInstall: () => void;
 }) {
   const { state } = useAppState();
   const owner = state.members.find((m) => m.id === club.adminIds[0]);
   const unlocked = [...clubDexCells(state, club.id).values()].filter((c) => c.count > 0).length;
+  const nextPath = `/join/${club.inviteCode.toLowerCase()}?step=flair`;
   return (
     <div className="animate-fade-in mt-8 flex flex-1 flex-col">
       <InviteCard club={club} owner={owner} unlocked={unlocked} />
-      <AuthButtons onAuth={onAuth} onInstall={onInstall} />
+      <AuthPanel
+        nextPath={nextPath}
+        onAuthenticated={onAuthenticated}
+        onInstall={onInstall}
+        onDemoContinue={onDemoContinue}
+      />
     </div>
   );
 }
 
-export function JoinScreen({ code }: { readonly code: string }) {
-  const { state, dispatch } = useAppState();
-  const { openSheet, showToast } = useUi();
+function mergeAuthenticatedProfile(
+  prev: ProfileUpdate,
+  saved: Member | null,
+  user: AuthUser | null,
+): ProfileUpdate {
+  if (saved !== null) {
+    return {
+      displayName: saved.displayName,
+      avatarColor: saved.avatarColor,
+      avatarUrl: saved.avatarUrl,
+      timezone: saved.timezone,
+      signatureFlavorId: saved.signatureFlavorId,
+    };
+  }
+  if (user === null) return prev;
+  return { ...prev, displayName: user.suggestedName, avatarUrl: user.avatarUrl ?? prev.avatarUrl };
+}
+
+function resolveJoinStep(
+  requestedStep: "invite" | "flair",
+  authStatus: ReturnType<typeof useAuth>["status"],
+): "invite" | "flair" {
+  if (authStatus === "authenticated") return "flair";
+  if (authStatus === "unconfigured") return requestedStep;
+  return "invite";
+}
+
+function useJoinOnboarding(me: Member, initialStep: "invite" | "flair") {
+  const auth = useAuth();
+  const { dispatch } = useAppState();
+  const { showToast } = useUi();
   const router = useRouter();
-  const me = useMe();
-  const [step, setStep] = useState<"invite" | "flair">("invite");
-  const [profile, setProfile] = useState<ProfileUpdate>({
+  const { saving, error, runSave } = useProfileSave();
+  const [step, setStep] = useState<"invite" | "flair">(initialStep);
+  const [profile, setProfile] = useState<ProfileUpdate>(() => ({
     displayName: me.displayName,
     avatarColor: me.avatarColor,
+    avatarUrl: me.avatarUrl,
+    timezone: me.timezone,
     signatureFlavorId: me.signatureFlavorId,
-  });
-  const needle = code.toLowerCase();
-  const club = state.clubs.find((c) => c.id === needle || c.inviteCode.toLowerCase() === needle);
-  if (club === undefined) return <InvalidInviteView />;
-  const enter = () => {
-    dispatch({
-      type: "update_profile",
-      profile: { ...profile, displayName: profile.displayName.trim() },
-    });
+  }));
+
+  useEffect(() => {
+    setProfile((prev) => ({ ...prev, timezone: detectBrowserTimezone() }));
+  }, []);
+
+  useEffect(() => {
+    if (auth.status !== "authenticated") return;
+    setStep("flair");
+    setProfile((prev) => mergeAuthenticatedProfile(prev, auth.profile, auth.user));
+  }, [auth.status, auth.profile, auth.user]);
+
+  const enterClub = async (club: Club) => {
+    if (!(await runSave(profile))) return;
     if (!club.memberIds.includes(me.id)) dispatch({ type: "join_club", clubId: club.id });
     showToast(`Welcome to ${club.name}`);
     router.push(`/clubs/${club.id}`);
   };
+
+  const activeStep = resolveJoinStep(step, auth.status);
+  return { auth, activeStep, setStep, profile, setProfile, saving, error, enterClub };
+}
+
+function JoinContent({
+  club,
+  onboarding,
+}: {
+  readonly club: Club;
+  readonly onboarding: ReturnType<typeof useJoinOnboarding>;
+}) {
+  const { openSheet } = useUi();
+  if (onboarding.activeStep === "invite") {
+    return (
+      <InviteStep
+        club={club}
+        onAuthenticated={() => {
+          void onboarding.auth.refreshSession();
+          onboarding.setStep("flair");
+        }}
+        onDemoContinue={() => onboarding.setStep("flair")}
+        onInstall={() => openSheet({ kind: "install" })}
+      />
+    );
+  }
+  return (
+    <FlairStep
+      clubName={club.name}
+      profile={onboarding.profile}
+      saving={onboarding.saving}
+      error={onboarding.error}
+      onChange={onboarding.setProfile}
+      onEnter={() => void onboarding.enterClub(club)}
+    />
+  );
+}
+
+export function JoinScreen({
+  code,
+  initialStep = "invite",
+}: {
+  readonly code: string;
+  readonly initialStep?: "invite" | "flair";
+}) {
+  const { state } = useAppState();
+  const onboarding = useJoinOnboarding(useMe(), initialStep);
+  const needle = code.toLowerCase();
+  const club = state.clubs.find((c) => c.id === needle || c.inviteCode.toLowerCase() === needle);
+  if (club === undefined) return <InvalidInviteView />;
+
   return (
     <div className="claw-bg flex min-h-full flex-col px-5 pb-8 pt-10">
       <Wordmark />
-      {step === "invite" ? (
-        <InviteStep
-          club={club}
-          onAuth={() => setStep("flair")}
-          onInstall={() => openSheet({ kind: "install" })}
-        />
-      ) : (
-        <FlairStep clubName={club.name} profile={profile} onChange={setProfile} onEnter={enter} />
-      )}
+      <JoinContent club={club} onboarding={onboarding} />
     </div>
   );
 }
