@@ -11,6 +11,11 @@ export interface RankedFlavorCount extends FlavorCount {
   readonly rank: number;
 }
 
+export interface ClubFlavorCountWithChampion extends RankedFlavorCount {
+  readonly championMemberId: string | null;
+  readonly championCount: number;
+}
+
 export interface StatsCheckIn {
   readonly id: string;
   readonly memberId: string;
@@ -177,6 +182,70 @@ export function memberCounts(
   return [...counts]
     .map(([memberId, count]) => ({ memberId, count }))
     .toSorted((a, b) => b.count - a.count || a.memberId.localeCompare(b.memberId));
+}
+
+interface MemberTally {
+  readonly count: number;
+  readonly earliestMs: number;
+}
+
+function recordFlavorTally(
+  perFlavor: Map<string, { total: number; members: Map<string, MemberTally> }>,
+  checkIn: StatsCheckIn,
+): void {
+  if (checkIn.flavorId === null) return;
+  const bucket = perFlavor.get(checkIn.flavorId) ?? { total: 0, members: new Map() };
+  bucket.total += 1;
+  const prev = bucket.members.get(checkIn.memberId);
+  const parsedMs = Date.parse(checkIn.consumedAt);
+  const ts = Number.isFinite(parsedMs) ? parsedMs : Number.MAX_SAFE_INTEGER;
+  const earliestMs = prev === undefined ? ts : Math.min(prev.earliestMs, ts);
+  bucket.members.set(checkIn.memberId, { count: (prev?.count ?? 0) + 1, earliestMs });
+  perFlavor.set(checkIn.flavorId, bucket);
+}
+
+function pickChampion(members: ReadonlyMap<string, MemberTally>): {
+  readonly memberId: string | null;
+  readonly count: number;
+} {
+  const winner = [...members.entries()].toSorted(
+    ([idA, a], [idB, b]) =>
+      b.count - a.count || a.earliestMs - b.earliestMs || idA.localeCompare(idB),
+  )[0];
+  return winner === undefined
+    ? { memberId: null, count: 0 }
+    : { memberId: winner[0], count: winner[1].count };
+}
+
+/** Aggregates Club flavor counts by window and attributes each Flavor Champion crown. */
+export function clubFlavorCountsWithChampions(
+  checkIns: readonly StatsCheckIn[],
+  options: {
+    readonly window: TimeWindow;
+    readonly nowIso: string;
+    readonly offBrand: boolean;
+    readonly canonicalFlavorIds?: ReadonlySet<string>;
+  },
+): readonly ClubFlavorCountWithChampion[] {
+  const perFlavor = new Map<string, { total: number; members: Map<string, MemberTally> }>();
+  const seen = new Set<string>();
+  for (const c of checkIns) {
+    if (seen.has(c.id)) continue;
+    seen.add(c.id);
+    if (isEligibleFlavorCountCheckIn(c, options)) recordFlavorTally(perFlavor, c);
+  }
+  return [...perFlavor.entries()]
+    .map(([flavorId, bucket]) => {
+      const champ = pickChampion(bucket.members);
+      return {
+        flavorId,
+        count: bucket.total,
+        championMemberId: champ.memberId,
+        championCount: champ.count,
+      };
+    })
+    .toSorted((a, b) => b.count - a.count || a.flavorId.localeCompare(b.flavorId))
+    .map((entry, idx) => ({ ...entry, rank: idx + 1 }));
 }
 
 export function caffeineTotal(

@@ -3,7 +3,7 @@ import { createCheckIn, evaluateCheckInTiming, type CreateCheckInInput } from "@
 import type { ShareOption } from "@/domain/fanout";
 import { addHours, hoursBetween } from "@/domain/time";
 import type { PostCheckInPayload } from "@/state/app-state";
-import type { CheckIn, StoredCheckIn } from "@/types/domain";
+import type { CheckIn, GroupShare, StoredCheckIn } from "@/types/domain";
 import { priceToCents, type CheckInDraft } from "./draft";
 
 export interface BuildCheckInPayloadInput {
@@ -12,6 +12,7 @@ export interface BuildCheckInPayloadInput {
   readonly seq: number;
   readonly nowIso: string;
   readonly realNowIso?: string;
+  readonly memberId?: string;
 }
 
 function resolveLocalTiming(draft: CheckInDraft, stateNowIso: string, realNowIso?: string) {
@@ -75,7 +76,7 @@ export function buildCheckInPayload(input: BuildCheckInPayloadInput): PostCheckI
   const timing = resolveLocalTiming(draft, nowIso, realNowIso);
   const baseCheckIn = createCheckIn({
     id,
-    memberId: ME_ID,
+    memberId: input.memberId ?? ME_ID,
     brand: draft.brand,
     flavorId: draft.flavorId,
     requestedFlavorName: requestNameForDraft(draft),
@@ -104,10 +105,14 @@ export function buildCheckInPayload(input: BuildCheckInPayloadInput): PostCheckI
 export function buildCreateCheckInApiInput(
   draft: CheckInDraft,
   realNowIso: string,
+  options?: readonly ShareOption[],
 ): CreateCheckInInput | null {
   const uploaded = draft.uploadedPhoto;
   if (uploaded === null) return null;
   const visionDetectedCan = draft.result.kind !== "non_can" && !draft.unverified;
+  const clubIds = (options ?? [])
+    .filter((o) => o.targetType === "club" && o.selected)
+    .map((o) => o.targetId);
   return {
     flavorId: draft.flavorId,
     brand: draft.brand,
@@ -122,15 +127,24 @@ export function buildCreateCheckInApiInput(
     visionDetectedCan,
     overrideUnverified: draft.unverified,
     flavorRequest: requestForDraft(draft),
+    clubIds,
   };
 }
 
-/** Syncs server-assigned IDs, flags, and fingerprint CheckIn ID onto a local payload. */
+/** Syncs server-assigned IDs, flags, Group Shares, and fingerprint CheckIn ID onto a local payload. */
 export function applyServerCheckInToPayload(
   payload: PostCheckInPayload,
   serverCheckIn: StoredCheckIn,
+  serverShares?: readonly GroupShare[],
 ): PostCheckInPayload {
   const checkInId = serverCheckIn.id;
+  const nonClubShares = payload.shares
+    .filter((s) => s.targetType !== "club")
+    .map((s) => ({ ...s, checkInId }));
+  const shares =
+    serverShares === undefined
+      ? payload.shares.map((s) => ({ ...s, checkInId }))
+      : [...serverShares, ...nonClubShares];
   return {
     ...payload,
     checkIn: {
@@ -141,7 +155,7 @@ export function applyServerCheckInToPayload(
       unverified: serverCheckIn.unverified,
       status: serverCheckIn.status,
     },
-    shares: payload.shares.map((s) => ({ ...s, checkInId })),
+    shares,
     fingerprint:
       payload.fingerprint === undefined ? undefined : { ...payload.fingerprint, checkInId },
   };

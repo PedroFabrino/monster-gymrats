@@ -2,29 +2,23 @@
 
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import type { Club, Member } from "@/types/domain";
+import type { Member } from "@/types/domain";
 import { AuthPanel } from "@/components/auth/AuthPanel";
 import { Wordmark } from "@/components/shell/TopBar";
 import { Avatar } from "@/components/ui/Avatar";
-import { MONSTER_FLAVORS } from "@/data/flavors";
-import type { AuthUser } from "@/domain/auth";
-import { detectBrowserTimezone } from "@/domain/profile";
+import { buildClubInvitePath, type ClubInvitePreview } from "@/domain/club";
 import type { ProfileUpdate } from "@/state/app-state";
-import { useAppState } from "@/state/AppStateProvider";
-import { useAuth } from "@/state/AuthProvider";
-import { clubDexCells } from "@/state/dex-selectors";
 import { useMe } from "@/state/hooks";
 import { useUi } from "@/state/UiProvider";
+import { useClubInvitePreview } from "@/state/useClubs";
 import { FlairFields } from "./FlairFields";
-import { useProfileSave } from "./useProfileSave";
+import { useJoinOnboarding } from "./useJoinOnboarding";
 
-function InvalidInviteView() {
+function InvalidInviteView({ message }: { readonly message: string }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 px-8 text-center">
       <Wordmark />
-      <p className="text-sm text-ink-muted">This invite link is invalid or has expired.</p>
+      <p className="text-sm text-ink-muted">{message}</p>
       <Link href="/clubs" className="btn-ghost">
         Go to Clubs
       </Link>
@@ -32,27 +26,25 @@ function InvalidInviteView() {
   );
 }
 
-function InviteCard({
-  club,
-  owner,
-  unlocked,
-}: {
-  readonly club: Club;
-  readonly owner: Member | undefined;
-  readonly unlocked: number;
-}) {
+function InviteCard({ preview }: { readonly preview: ClubInvitePreview }) {
+  const ownerMember: Member | undefined =
+    preview.owner === null
+      ? undefined
+      : { ...preview.owner, timezone: "UTC", signatureFlavorId: "ultra-zero" };
   return (
     <div className="card relative overflow-hidden border-volt/40 p-5">
       <div className="absolute -right-12 -top-12 h-40 w-40 rounded-full bg-volt/15 blur-3xl" />
-      {owner !== undefined && <Avatar member={owner} size="lg" />}
+      {ownerMember !== undefined && <Avatar member={ownerMember} size="lg" />}
       <p className="mt-4 text-sm text-ink-muted">
-        {owner?.displayName ?? "A friend"} invited you to join
+        {preview.owner?.displayName ?? "A friend"} invited you to join
       </p>
-      <h1 className="font-display text-4xl font-extrabold uppercase leading-tight">{club.name}</h1>
+      <h1 className="font-display text-4xl font-extrabold uppercase leading-tight">
+        {preview.name}
+      </h1>
       <p className="metric mt-2 text-sm text-ink-muted">
-        {club.memberIds.length} members •{" "}
+        {preview.memberCount} members •{" "}
         <span className="text-volt">
-          {unlocked}/{MONSTER_FLAVORS.length}
+          {preview.unlockedFlavorsCount}/{preview.totalMonsterFlavors}
         </span>{" "}
         Flavors Unlocked
       </p>
@@ -82,7 +74,11 @@ function FlairStep({
         <h1 className="mt-1 font-display text-3xl font-extrabold uppercase">Set your flair</h1>
       </div>
       <FlairFields value={profile} onChange={onChange} />
-      {error !== null && <p className="text-xs text-status-dispute">{error}</p>}
+      {error !== null && (
+        <p role="alert" className="text-xs text-status-dispute">
+          {error}
+        </p>
+      )}
       <button
         type="button"
         className="btn-primary mt-auto w-full"
@@ -95,127 +91,104 @@ function FlairStep({
   );
 }
 
-function InviteStep({
-  club,
-  onAuthenticated,
-  onDemoContinue,
-  onInstall,
+function AutoJoinStatus({
+  preview,
+  saving,
+  error,
+  onRetry,
 }: {
-  readonly club: Club;
-  readonly onAuthenticated: () => void;
-  readonly onDemoContinue: () => void;
-  readonly onInstall: () => void;
+  readonly preview: ClubInvitePreview;
+  readonly saving: boolean;
+  readonly error: string | null;
+  readonly onRetry: () => void;
 }) {
-  const { state } = useAppState();
-  const owner = state.members.find((m) => m.id === club.adminIds[0]);
-  const unlocked = [...clubDexCells(state, club.id).values()].filter((c) => c.count > 0).length;
-  const nextPath = `/join/${club.inviteCode.toLowerCase()}?step=flair`;
+  return (
+    <div className="mt-8 flex flex-1 flex-col gap-4">
+      <InviteCard preview={preview} />
+      <p className="text-center text-sm text-ink-muted">{error ?? `Joining ${preview.name}...`}</p>
+      {error !== null && (
+        <button
+          type="button"
+          className="btn-primary mt-auto w-full"
+          disabled={saving}
+          onClick={onRetry}
+        >
+          Retry Join
+        </button>
+      )}
+    </div>
+  );
+}
+
+function InviteAuthStep({
+  preview,
+  onboarding,
+}: {
+  readonly preview: ClubInvitePreview;
+  readonly onboarding: ReturnType<typeof useJoinOnboarding>;
+}) {
+  const { openSheet } = useUi();
   return (
     <div className="animate-fade-in mt-8 flex flex-1 flex-col">
-      <InviteCard club={club} owner={owner} unlocked={unlocked} />
+      <InviteCard preview={preview} />
       <AuthPanel
-        nextPath={nextPath}
-        onAuthenticated={onAuthenticated}
-        onInstall={onInstall}
-        onDemoContinue={onDemoContinue}
+        nextPath={`${buildClubInvitePath(preview.inviteCode)}?step=flair`}
+        onAuthenticated={() => {
+          void onboarding.auth.refreshSession();
+          onboarding.setStep("flair");
+        }}
+        onInstall={() => openSheet({ kind: "install" })}
+        onDemoContinue={() => onboarding.setStep("flair")}
       />
     </div>
   );
 }
 
-function mergeAuthenticatedProfile(
-  prev: ProfileUpdate,
-  saved: Member | null,
-  user: AuthUser | null,
-): ProfileUpdate {
-  if (saved !== null) {
-    return {
-      displayName: saved.displayName,
-      avatarColor: saved.avatarColor,
-      avatarUrl: saved.avatarUrl,
-      timezone: saved.timezone,
-      signatureFlavorId: saved.signatureFlavorId,
-    };
-  }
-  if (user === null) return prev;
-  return { ...prev, displayName: user.suggestedName, avatarUrl: user.avatarUrl ?? prev.avatarUrl };
-}
-
-function resolveJoinStep(
-  requestedStep: "invite" | "flair",
-  authStatus: ReturnType<typeof useAuth>["status"],
-): "invite" | "flair" {
-  if (authStatus === "authenticated") return "flair";
-  if (authStatus === "unconfigured") return requestedStep;
-  return "invite";
-}
-
-function useJoinOnboarding(me: Member, initialStep: "invite" | "flair") {
-  const auth = useAuth();
-  const { dispatch } = useAppState();
-  const { showToast } = useUi();
-  const router = useRouter();
-  const { saving, error, runSave } = useProfileSave();
-  const [step, setStep] = useState<"invite" | "flair">(initialStep);
-  const [profile, setProfile] = useState<ProfileUpdate>(() => ({
-    displayName: me.displayName,
-    avatarColor: me.avatarColor,
-    avatarUrl: me.avatarUrl,
-    timezone: me.timezone,
-    signatureFlavorId: me.signatureFlavorId,
-  }));
-
-  useEffect(() => {
-    setProfile((prev) => ({ ...prev, timezone: detectBrowserTimezone() }));
-  }, []);
-
-  useEffect(() => {
-    if (auth.status !== "authenticated") return;
-    setStep("flair");
-    setProfile((prev) => mergeAuthenticatedProfile(prev, auth.profile, auth.user));
-  }, [auth.status, auth.profile, auth.user]);
-
-  const enterClub = async (club: Club) => {
-    if (!(await runSave(profile))) return;
-    if (!club.memberIds.includes(me.id)) dispatch({ type: "join_club", clubId: club.id });
-    showToast(`Welcome to ${club.name}`);
-    router.push(`/clubs/${club.id}`);
-  };
-
-  const activeStep = resolveJoinStep(step, auth.status);
-  return { auth, activeStep, setStep, profile, setProfile, saving, error, enterClub };
-}
-
 function JoinContent({
-  club,
+  preview,
   onboarding,
 }: {
-  readonly club: Club;
+  readonly preview: ClubInvitePreview;
   readonly onboarding: ReturnType<typeof useJoinOnboarding>;
 }) {
-  const { openSheet } = useUi();
-  if (onboarding.activeStep === "invite") {
+  if (onboarding.autoJoining) {
     return (
-      <InviteStep
-        club={club}
-        onAuthenticated={() => {
-          void onboarding.auth.refreshSession();
-          onboarding.setStep("flair");
-        }}
-        onDemoContinue={() => onboarding.setStep("flair")}
-        onInstall={() => openSheet({ kind: "install" })}
+      <AutoJoinStatus
+        preview={preview}
+        saving={onboarding.saving}
+        error={onboarding.error}
+        onRetry={() => void onboarding.retryAutoJoin()}
       />
     );
   }
+  if (onboarding.activeStep === "invite") {
+    return <InviteAuthStep preview={preview} onboarding={onboarding} />;
+  }
   return (
     <FlairStep
-      clubName={club.name}
+      clubName={preview.name}
       profile={onboarding.profile}
       saving={onboarding.saving}
       error={onboarding.error}
       onChange={onboarding.setProfile}
-      onEnter={() => void onboarding.enterClub(club)}
+      onEnter={() => void onboarding.enterClub()}
     />
+  );
+}
+
+function ReadyJoinScreen({
+  preview,
+  initialStep,
+}: {
+  readonly preview: ClubInvitePreview;
+  readonly initialStep: "invite" | "flair";
+}) {
+  const onboarding = useJoinOnboarding(preview, useMe(), initialStep);
+  return (
+    <div className="claw-bg flex min-h-full flex-col px-5 pb-8 pt-10">
+      <Wordmark />
+      <JoinContent preview={preview} onboarding={onboarding} />
+    </div>
   );
 }
 
@@ -226,16 +199,20 @@ export function JoinScreen({
   readonly code: string;
   readonly initialStep?: "invite" | "flair";
 }) {
-  const { state } = useAppState();
-  const onboarding = useJoinOnboarding(useMe(), initialStep);
-  const needle = code.toLowerCase();
-  const club = state.clubs.find((c) => c.id === needle || c.inviteCode.toLowerCase() === needle);
-  if (club === undefined) return <InvalidInviteView />;
-
-  return (
-    <div className="claw-bg flex min-h-full flex-col px-5 pb-8 pt-10">
-      <Wordmark />
-      <JoinContent club={club} onboarding={onboarding} />
-    </div>
-  );
+  const previewState = useClubInvitePreview(code);
+  if (previewState.mode === "loading") {
+    return (
+      <div className="flex h-full items-center justify-center text-sm text-ink-muted">
+        Loading invite...
+      </div>
+    );
+  }
+  if (previewState.mode !== "ready") {
+    const msg =
+      previewState.mode === "error"
+        ? previewState.message
+        : "This invite link is invalid or has expired.";
+    return <InvalidInviteView message={msg} />;
+  }
+  return <ReadyJoinScreen preview={previewState.data} initialStep={initialStep} />;
 }

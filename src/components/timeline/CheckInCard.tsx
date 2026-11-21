@@ -146,12 +146,16 @@ function CheckInPhotoFrame({
 export function CheckInCard({
   checkIn,
   club,
+  authorOverride,
+  nowIsoOverride,
 }: {
   readonly checkIn: CheckIn;
   readonly club: Club | null;
+  readonly authorOverride?: Member | undefined;
+  readonly nowIsoOverride?: string | undefined;
 }) {
   const { state } = useAppState();
-  const author = memberById(state, checkIn.memberId);
+  const author = authorOverride ?? memberById(state, checkIn.memberId);
   const flavor = flavorById(checkIn.flavorId);
   const flair = author === undefined ? undefined : flavorById(author.signatureFlavorId);
   return (
@@ -162,7 +166,7 @@ export function CheckInCard({
         author={author}
         flair={flair}
         postedAt={checkIn.postedAt}
-        nowIso={state.nowIso}
+        nowIso={nowIsoOverride ?? state.nowIso}
         rating={checkIn.rating}
       />
       <CheckInPhotoFrame checkIn={checkIn} flavor={flavor} />

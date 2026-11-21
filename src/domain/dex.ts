@@ -70,7 +70,10 @@ function dexCheckIns(
 ): readonly DexCheckIn[] {
   return checkIns
     .filter((c) => isCanonicalMonsterDexCheckIn(c, canonicalMonsterIds))
-    .toSorted((a, b) => Date.parse(a.consumedAt) - Date.parse(b.consumedAt));
+    .toSorted(
+      (a, b) =>
+        Date.parse(a.consumedAt) - Date.parse(b.consumedAt) || a.memberId.localeCompare(b.memberId),
+    );
 }
 
 interface DexAccumulator {

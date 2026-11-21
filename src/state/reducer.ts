@@ -1,4 +1,4 @@
-import type { Member, NotificationKind } from "@/types/domain";
+import type { Club, Member, NotificationKind } from "@/types/domain";
 import { MEMBERS, ME_ID } from "@/data/mock-data";
 import { newClubId, newInviteCode } from "@/domain/club";
 import { deriveMemberHandle } from "@/domain/profile";
@@ -42,18 +42,59 @@ function resetProfile(state: AppState): AppState {
   };
 }
 
-function createClub(state: AppState, name: string): AppState {
-  const trimmed = name.trim();
+function createClub(
+  state: AppState,
+  action: {
+    readonly name: string;
+    readonly tagline?: string | undefined;
+    readonly photoMandatory?: boolean | undefined;
+  },
+): AppState {
+  const trimmed = action.name.trim();
   if (trimmed.length === 0) return state;
+  const tagline = action.tagline?.trim();
   const club = {
     id: newClubId(trimmed, state.seq),
     name: trimmed,
     inviteCode: newInviteCode(trimmed, state.seq),
     memberIds: [ME_ID],
     adminIds: [ME_ID],
-    tagline: "Fresh Club. First can sets the tone.",
+    tagline:
+      tagline !== undefined && tagline.length > 0
+        ? tagline
+        : "Fresh Club. First can sets the tone.",
+    photoMandatory: action.photoMandatory ?? true,
   };
   return { ...state, seq: state.seq + 1, clubs: [...state.clubs, club] };
+}
+
+function updateClubSettings(
+  state: AppState,
+  action: Extract<AppAction, { readonly type: "update_club_settings" }>,
+): AppState {
+  return {
+    ...state,
+    seq: state.seq + 1,
+    clubs: state.clubs.map((c) => {
+      if (c.id !== action.clubId) return c;
+      const nextName = action.name?.trim() || c.name;
+      return {
+        ...c,
+        name: nextName,
+        tagline: action.tagline?.trim() ?? c.tagline,
+        photoMandatory: action.photoMandatory ?? c.photoMandatory ?? true,
+        inviteCode: action.regenerateInviteCode ? newInviteCode(nextName, state.seq) : c.inviteCode,
+      };
+    }),
+  };
+}
+
+function upsertClub(state: AppState, club: Club): AppState {
+  const exists = state.clubs.some((c) => c.id === club.id);
+  return {
+    ...state,
+    clubs: exists ? state.clubs.map((c) => (c.id === club.id ? club : c)) : [...state.clubs, club],
+  };
 }
 
 function joinClub(state: AppState, clubId: string): AppState {
@@ -101,6 +142,23 @@ function profileReducer(state: AppState, action: AppAction): AppState {
   }
 }
 
+function clubReducer(state: AppState, action: AppAction): AppState {
+  switch (action.type) {
+    case "create_club":
+      return createClub(state, action);
+    case "update_club_settings":
+      return updateClubSettings(state, action);
+    case "replace_clubs":
+      return { ...state, clubs: action.clubs };
+    case "upsert_club":
+      return upsertClub(state, action.club);
+    case "join_club":
+      return joinClub(state, action.clubId);
+    default:
+      return profileReducer(state, action);
+  }
+}
+
 function socialReducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case "create_challenge":
@@ -116,10 +174,6 @@ function socialReducer(state: AppState, action: AppAction): AppState {
           c.id === action.challengeId ? { ...c, joined: !c.joined } : c,
         ),
       };
-    case "create_club":
-      return createClub(state, action.name);
-    case "join_club":
-      return joinClub(state, action.clubId);
     case "toggle_notification_pref":
       return togglePref(state, action.kind);
     case "mark_notifications_read":
@@ -127,7 +181,7 @@ function socialReducer(state: AppState, action: AppAction): AppState {
     case "upvote_request":
       return upvoteRequest(state, action.requestId);
     default:
-      return profileReducer(state, action);
+      return clubReducer(state, action);
   }
 }
 

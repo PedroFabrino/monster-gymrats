@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import { FLAVORS } from "@/data/flavors";
 import { CHALLENGES, CLUBS } from "@/data/mock-data";
 import { SAMPLE_PRESETS } from "@/data/presets";
+import { createCheckIn } from "./check-in";
+import { buildClubInvitePath, normalizeInviteCode } from "./club";
+import { championCrowns, clubDex } from "./dex";
 import { disputeQuorum, openDispute, resolveDispute, voteOnDispute } from "./disputes";
 import { buildShareOptions, toggleShareOption } from "./fanout";
+import { clubFlavorCountsWithChampions, globalFlavorCounts, localFlavorCounts } from "./stats";
 import { interpretVision, lookupBarcode, parseVisionResponse } from "./vision";
 
 function presetResponse(id: string): unknown {
@@ -91,5 +95,120 @@ describe("Disputes", () => {
     const cleared = resolveDispute(dispute, "cleared");
     expect(cleared.status).toBe("cleared");
     expect(resolveDispute(cleared, "voided").status).toBe("cleared");
+  });
+
+  it("fans one Check-In to 3 Clubs (+1 each) while incrementing Personal and Global by +1", () => {
+    const nowIso = "2026-11-18T21:00:00.000Z";
+    const checkIn = createCheckIn({
+      id: "ci-fan-1",
+      memberId: "u-me",
+      brand: "monster",
+      flavorId: "ultra-zero",
+      volumeMl: 473,
+      rating: 5,
+      consumedAt: "2026-11-18T20:30:00.000Z",
+      postedAt: nowIso,
+      scene: "gym",
+    });
+    const threeClubs = CLUBS.filter((c) => c.memberIds.includes("u-me"));
+    expect(threeClubs).toHaveLength(3);
+
+    const clubOptions = buildShareOptions(
+      { memberId: "u-me", brand: "monster", consumedAt: checkIn.consumedAt },
+      threeClubs,
+      [],
+    );
+    expect(clubOptions.every((o) => o.selected)).toBe(true);
+
+    const shares = clubOptions.map((o) => ({
+      checkInId: checkIn.id,
+      targetType: "club" as const,
+      targetId: o.targetId,
+    }));
+    const projectedClubs = threeClubs.map((c) => shares.filter((s) => s.targetId === c.id).length);
+    expect(projectedClubs).toEqual([1, 1, 1]);
+
+    const personal = localFlavorCounts([checkIn], {
+      window: "all",
+      nowIso,
+      offBrand: false,
+    });
+    expect(personal).toEqual([{ flavorId: "ultra-zero", count: 1 }]);
+
+    const baselineGlobal =
+      globalFlavorCounts(FLAVORS, { window: "all", offBrand: false }).find(
+        (r) => r.flavorId === "ultra-zero",
+      )?.count ?? 0;
+    const afterGlobal = globalFlavorCounts(FLAVORS, {
+      window: "all",
+      offBrand: false,
+      checkIns: [checkIn],
+      baselineIds: new Set(),
+      nowIso,
+    }).find((r) => r.flavorId === "ultra-zero")?.count;
+    expect(afterGlobal).toBe(baselineGlobal + 1);
+  });
+
+  it("attributes Club Flavor Dex first-discoverer and Flavor Champion across time windows", () => {
+    const checkIns = [
+      createCheckIn({
+        id: "cd-1",
+        memberId: "u-bob",
+        brand: "monster",
+        flavorId: "ultra-zero",
+        volumeMl: 473,
+        rating: 4,
+        consumedAt: "2026-10-01T12:00:00.000Z",
+        postedAt: "2026-10-01T12:05:00.000Z",
+        scene: "desk",
+      }),
+      createCheckIn({
+        id: "cd-2",
+        memberId: "u-alice",
+        brand: "monster",
+        flavorId: "ultra-zero",
+        volumeMl: 473,
+        rating: 5,
+        consumedAt: "2026-11-10T12:00:00.000Z",
+        postedAt: "2026-11-10T12:05:00.000Z",
+        scene: "gym",
+      }),
+      createCheckIn({
+        id: "cd-3",
+        memberId: "u-alice",
+        brand: "monster",
+        flavorId: "ultra-zero",
+        volumeMl: 473,
+        rating: 5,
+        consumedAt: "2026-11-15T12:00:00.000Z",
+        postedAt: "2026-11-15T12:05:00.000Z",
+        scene: "gym",
+      }),
+    ];
+    const dex = clubDex(checkIns);
+    expect(dex.get("ultra-zero")).toMatchObject({
+      count: 3,
+      firstDiscovererId: "u-bob",
+      championId: "u-alice",
+      championCount: 2,
+    });
+    expect(championCrowns(dex, "u-alice")).toEqual(["ultra-zero"]);
+
+    const monthCounts = clubFlavorCountsWithChampions(checkIns, {
+      window: "month",
+      nowIso: "2026-11-18T12:00:00.000Z",
+      offBrand: false,
+    });
+    expect(monthCounts).toEqual([
+      {
+        flavorId: "ultra-zero",
+        count: 2,
+        rank: 1,
+        championMemberId: "u-alice",
+        championCount: 2,
+      },
+    ]);
+    expect(normalizeInviteCode(" night-shift ")).toBe("NIGHT-SHIFT");
+    expect(buildClubInvitePath("NIGHT-SHIFT")).toBe("/join/night-shift");
   });
 });

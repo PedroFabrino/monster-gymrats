@@ -14,7 +14,8 @@ export type SheetRoute =
   | { readonly kind: "create_challenge"; readonly clubId: string | null }
   | { readonly kind: "notifications" }
   | { readonly kind: "create_club" }
-  | { readonly kind: "join_club" };
+  | { readonly kind: "join_club" }
+  | { readonly kind: "club_settings"; readonly clubId: string };
 
 interface Toast {
   readonly id: number;

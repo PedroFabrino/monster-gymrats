@@ -113,6 +113,7 @@ async function createCheckIn(
       ok: true,
       checkIn: parsed.data.checkIn,
       flavorRequest: parsed.data.flavorRequest,
+      ...(parsed.data.shares === undefined ? {} : { shares: parsed.data.shares }),
     };
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;

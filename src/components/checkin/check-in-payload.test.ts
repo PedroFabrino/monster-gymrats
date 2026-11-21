@@ -56,9 +56,27 @@ describe("check-in payload helpers", () => {
     expect(payload.checkIn.retroactive).toBe(true);
     expect(payload.checkIn.consumedAt).toBe(addHours(DEMO_NOW, -20 / 60));
 
-    const apiInput = buildCreateCheckInApiInput(draft20m, realNow);
+    const apiInput = buildCreateCheckInApiInput(draft20m, realNow, [
+      {
+        key: "club:c1",
+        targetType: "club",
+        targetId: "c1",
+        label: "Club 1",
+        selected: true,
+        blockedReason: null,
+      },
+      {
+        key: "club:c2",
+        targetType: "club",
+        targetId: "c2",
+        label: "Club 2",
+        selected: false,
+        blockedReason: null,
+      },
+    ]);
     expect(apiInput?.consumedAt).toBe(realNow);
     expect(apiInput?.visionDetectedCan).toBe(true);
+    expect(apiInput?.clubIds).toEqual(["c1"]);
   });
 
   it("syncs server Check-In ID and pending_flavor display state cleanly", () => {
@@ -83,27 +101,31 @@ describe("check-in payload helpers", () => {
       nowIso: DEMO_NOW,
       realNowIso: realNow,
     });
-    const synced = applyServerCheckInToPayload(initial, {
-      id: "uuid-server-1",
-      memberId: "u-1",
-      brand: "monster",
-      flavorId: "prov-ultra-fantasy-1",
-      requestedFlavorName: "Ultra Fantasy",
-      volumeMl: 473,
-      rating: 4,
-      priceCents: null,
-      caption: "",
-      photoPath: "u-1/uuid-server-1.jpg",
-      photoSha256: "a".repeat(64),
-      photoPhash: "0123456789abcdef",
-      exifCapturedAt: null,
-      consumedAt: realNow,
-      postedAt: realNow,
-      retroactive: true,
-      unverified: false,
-      offBrand: false,
-      status: "pending_flavor",
-    });
+    const synced = applyServerCheckInToPayload(
+      initial,
+      {
+        id: "uuid-server-1",
+        memberId: "u-1",
+        brand: "monster",
+        flavorId: "prov-ultra-fantasy-1",
+        requestedFlavorName: "Ultra Fantasy",
+        volumeMl: 473,
+        rating: 4,
+        priceCents: null,
+        caption: "",
+        photoPath: "u-1/uuid-server-1.jpg",
+        photoSha256: "a".repeat(64),
+        photoPhash: "0123456789abcdef",
+        exifCapturedAt: null,
+        consumedAt: realNow,
+        postedAt: realNow,
+        retroactive: true,
+        unverified: false,
+        offBrand: false,
+        status: "pending_flavor",
+      },
+      [{ checkInId: "uuid-server-1", targetType: "club", targetId: "c1" }],
+    );
 
     expect(synced.checkIn.id).toBe("uuid-server-1");
     expect(synced.checkIn.flavorId).toBeNull();

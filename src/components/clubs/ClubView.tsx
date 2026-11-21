@@ -1,15 +1,19 @@
 "use client";
 
-import { ArrowLeft, Link2, Plus } from "lucide-react";
+import { ArrowLeft, Camera, Crown, Link2, Plus, Settings, Sparkles } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import type { Club } from "@/types/domain";
 import { ChallengeCard } from "@/components/challenges/ChallengeCard";
 import { DexBrowser } from "@/components/dex/DexBrowser";
 import { TimelineTab } from "@/components/timeline/TimelineTab";
+import { buildClubInvitePath, isPhotoMandatory, type ClubDexItem } from "@/domain/club";
 import { useAppState } from "@/state/AppStateProvider";
-import { clubDexCells } from "@/state/dex-selectors";
+import { useAuth } from "@/state/AuthProvider";
+import { activeMemberId, clubDetailToDexCells } from "@/state/clubs-state";
+import { flavorById } from "@/state/selectors";
 import { useUi } from "@/state/UiProvider";
+import { useClubDetail } from "@/state/useClubs";
 import { ClubLeaderboard } from "./ClubLeaderboard";
 
 type ClubTab = "timeline" | "leaderboard" | "dex" | "challenges";
@@ -44,12 +48,71 @@ function ClubChallenges({ club }: { readonly club: Club }) {
   );
 }
 
-function ClubDexTab({ club }: { readonly club: Club }) {
-  const { state } = useAppState();
-  const cells = useMemo(() => clubDexCells(state, club.id), [state, club.id]);
+function DiscovererList({
+  items,
+  memberName,
+}: {
+  readonly items: readonly ClubDexItem[];
+  readonly memberName: (id: string) => string;
+}) {
+  if (items.length === 0) return null;
   return (
-    <div className="px-4 pt-4">
-      <DexBrowser cells={cells} clubId={club.id} caption="Club Flavor Dex" />
+    <section className="card p-4">
+      <h3 className="eyebrow mb-3">First Discoverers &amp; Flavor Champions</h3>
+      <ul className="flex flex-col gap-2 text-xs">
+        {items.slice(0, 8).map((item) => (
+          <li key={item.flavorId} className="flex items-center justify-between gap-2">
+            <span className="truncate font-semibold">
+              {flavorById(item.flavorId)?.name ?? item.flavorId}
+            </span>
+            <span className="flex shrink-0 items-center gap-2 text-ink-muted">
+              <span className="inline-flex items-center gap-1 text-volt">
+                <Sparkles className="h-3 w-3" /> {memberName(item.firstDiscovererId)}
+              </span>
+              <span className="inline-flex items-center gap-1 text-series-rehab">
+                <Crown className="h-3 w-3 fill-current" /> {memberName(item.championId)} (
+                {item.championCount})
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function ClubDexTab({ club }: { readonly club: Club }) {
+  const auth = useAuth();
+  const detailState = useClubDetail(club.id, "all");
+  const meId = activeMemberId({
+    configured: auth.configured,
+    authStatus: auth.status,
+    userId: auth.user?.id ?? null,
+  });
+  if (detailState.mode === "loading") {
+    return <p className="px-4 pt-8 text-center text-sm text-ink-muted">Loading Club Dex...</p>;
+  }
+  if (detailState.mode !== "ready") {
+    return (
+      <p role="alert" className="px-4 pt-8 text-center text-sm text-status-dispute">
+        {detailState.mode === "error" ? detailState.message : "Unable to load Club Dex"}
+      </p>
+    );
+  }
+  const detail = detailState.data;
+  const cells = clubDetailToDexCells(detail, meId);
+  const memberName = (id: string) =>
+    detail.members.find((m) => m.id === id)?.displayName ?? "Member";
+  return (
+    <div className="flex flex-col gap-4 px-4 pt-4">
+      <DexBrowser
+        cells={cells}
+        clubId={club.id}
+        caption="Club Flavor Dex"
+        overrideProgress={detail.dexProgress}
+        seriesProgress={detail.seriesProgress}
+      />
+      <DiscovererList items={detail.dexItems} memberName={memberName} />
     </div>
   );
 }
@@ -90,32 +153,66 @@ function ClubTabNav({
   );
 }
 
-function CopyInviteButton({ onClick }: { readonly onClick: () => void }) {
+function ClubHeaderActions({
+  onCopy,
+  onSettings,
+}: {
+  readonly onCopy: () => void;
+  readonly onSettings: () => void;
+}) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="press flex items-center gap-1.5 rounded-full border border-volt/40 bg-volt/10 px-3 py-1.5 text-xs font-semibold text-volt"
-    >
-      <Link2 className="h-3.5 w-3.5" /> Copy Invite
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={onCopy}
+        className="press flex items-center gap-1.5 rounded-full border border-volt/40 bg-volt/10 px-3 py-1.5 text-xs font-semibold text-volt"
+      >
+        <Link2 className="h-3.5 w-3.5" /> Invite
+      </button>
+      <button
+        type="button"
+        aria-label="Club Settings"
+        onClick={onSettings}
+        className="press rounded-full bg-carbon p-2 text-ink-muted hover:text-ink"
+      >
+        <Settings className="h-4 w-4" />
+      </button>
+    </>
   );
 }
 
-function ClubHeader({
-  club,
-  tab,
-  onTab,
-  onCopy,
-}: {
+function ClubHeaderTitle({ club }: { readonly club: Club }) {
+  return (
+    <div className="min-w-0 flex-1">
+      <h1 className="truncate font-display text-2xl font-extrabold uppercase leading-none">
+        {club.name}
+      </h1>
+      <p className="metric mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-faint">
+        <span>
+          {club.memberIds.length} members • Code {club.inviteCode}
+        </span>
+        {isPhotoMandatory(club) && (
+          <span className="inline-flex items-center gap-0.5 text-volt">
+            • <Camera className="h-3 w-3" /> Photo required
+          </span>
+        )}
+      </p>
+    </div>
+  );
+}
+
+interface ClubHeaderProps {
   readonly club: Club;
   readonly tab: ClubTab;
   readonly onTab: (tab: ClubTab) => void;
   readonly onCopy: () => void;
-}) {
+  readonly onSettings: () => void;
+}
+
+function ClubHeader({ club, tab, onTab, onCopy, onSettings }: ClubHeaderProps) {
   return (
     <header className="sticky top-0 z-20 border-b border-hairline/60 bg-void/90 pt-[max(env(safe-area-inset-top),12px)] backdrop-blur-xl">
-      <div className="flex items-center gap-3 px-4">
+      <div className="flex items-center gap-2.5 px-4">
         <Link
           href="/clubs"
           aria-label="Back to Clubs"
@@ -123,23 +220,39 @@ function ClubHeader({
         >
           <ArrowLeft className="h-4 w-4" />
         </Link>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate font-display text-2xl font-extrabold uppercase leading-none">
-            {club.name}
-          </h1>
-          <p className="metric mt-0.5 text-[11px] text-ink-faint">
-            {club.memberIds.length} members • Code {club.inviteCode}
-          </p>
-        </div>
-        <CopyInviteButton onClick={onCopy} />
+        <ClubHeaderTitle club={club} />
+        <ClubHeaderActions onCopy={onCopy} onSettings={onSettings} />
       </div>
       <ClubTabNav tab={tab} onTab={onTab} />
     </header>
   );
 }
 
+function ClubTimelineContent({ club }: { readonly club: Club }) {
+  const auth = useAuth();
+  const detailState = useClubDetail(auth.configured ? club.id : null, "all");
+  if (!auth.configured) return <TimelineTab club={club} />;
+  if (detailState.mode === "loading") {
+    return <p className="px-4 pt-8 text-center text-sm text-ink-muted">Loading Club feed...</p>;
+  }
+  if (detailState.mode !== "ready") {
+    return (
+      <p role="alert" className="px-4 pt-8 text-center text-sm text-status-dispute">
+        {detailState.mode === "error" ? detailState.message : "Unable to load Club feed"}
+      </p>
+    );
+  }
+  return (
+    <TimelineTab
+      club={club}
+      liveCheckIns={detailState.data.checkIns}
+      liveMembers={detailState.data.members}
+    />
+  );
+}
+
 export function ClubView({ club }: { readonly club: Club }) {
-  const { showToast } = useUi();
+  const { openSheet, showToast } = useUi();
   const [tab, setTab] = useState<ClubTab>("timeline");
   return (
     <>
@@ -147,9 +260,12 @@ export function ClubView({ club }: { readonly club: Club }) {
         club={club}
         tab={tab}
         onTab={setTab}
-        onCopy={() => copyInvite(`${window.location.origin}/join/${club.id}`, showToast)}
+        onCopy={() =>
+          copyInvite(`${window.location.origin}${buildClubInvitePath(club.inviteCode)}`, showToast)
+        }
+        onSettings={() => openSheet({ kind: "club_settings", clubId: club.id })}
       />
-      {tab === "timeline" && <TimelineTab club={club} />}
+      {tab === "timeline" && <ClubTimelineContent club={club} />}
       {tab === "leaderboard" && <ClubLeaderboard club={club} />}
       {tab === "dex" && <ClubDexTab club={club} />}
       {tab === "challenges" && <ClubChallenges club={club} />}

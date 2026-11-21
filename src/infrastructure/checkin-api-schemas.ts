@@ -101,9 +101,16 @@ export const CatalogRequestResponseSchema = z.object({
   createdAt: z.string(),
 });
 
+export const GroupSharePayloadSchema = z.object({
+  checkInId: z.string(),
+  targetType: z.enum(["club", "challenge"]),
+  targetId: z.string(),
+});
+
 export const CreateCheckInSuccessSchema = z.object({
   checkIn: StoredCheckInResponseSchema,
   flavorRequest: CatalogRequestResponseSchema.nullable(),
+  shares: z.array(GroupSharePayloadSchema).optional(),
 });
 
 export const CheckInApiErrorSchema = z.object({

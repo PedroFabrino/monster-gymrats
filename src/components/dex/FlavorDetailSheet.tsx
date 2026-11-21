@@ -1,23 +1,21 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { Club, Flavor, TimeWindow } from "@/types/domain";
+import type { Club, Flavor, Member, TimeWindow } from "@/types/domain";
 import { Sheet } from "@/components/ui/Sheet";
 import { SERIES_ACCENT } from "@/data/flavors";
-import { ME_ID } from "@/data/mock-data";
-import { clubDex, personalDex, type ClubDexEntry, type PersonalDexEntry } from "@/domain/dex";
-import {
-  pickPersonalDexEntry,
-  resolveDetailClub,
-  type AnalyticsLoadState,
-} from "@/state/analytics-state";
+import { HOME_CLUB_ID, ME_ID } from "@/data/mock-data";
+import type { PersonalAnalyticsResponse } from "@/domain/analytics";
+import type { ClubDetailView } from "@/domain/club";
+import { personalDex, type ClubDexEntry, type PersonalDexEntry } from "@/domain/dex";
+import { pickPersonalDexEntry, type AnalyticsLoadState } from "@/state/analytics-state";
 import type { AppState } from "@/state/app-state";
 import { useAppState } from "@/state/AppStateProvider";
 import { useAuth } from "@/state/AuthProvider";
 import { CANONICAL_MONSTER_IDS } from "@/state/dex-selectors";
-import { clubCheckIns, flavorById, memberById } from "@/state/selectors";
+import { flavorById, memberById } from "@/state/selectors";
 import { usePersonalAnalytics } from "@/state/useAnalytics";
-import type { PersonalAnalyticsResponse } from "@/domain/analytics";
+import { useClubDetail } from "@/state/useClubs";
 import { ClubSection, GlobalSection, HeroSpecs, PersonalSection } from "./FlavorDetailSections";
 
 function SheetErrorBanner({ error }: { readonly error: string | null }) {
@@ -48,6 +46,8 @@ function FlavorDetailBody({
   club,
   mine,
   clubEntry,
+  discoverer,
+  champion,
   timezone,
   error,
 }: {
@@ -55,10 +55,11 @@ function FlavorDetailBody({
   readonly club: Club | undefined;
   readonly mine: PersonalDexEntry | undefined;
   readonly clubEntry: ClubDexEntry | undefined;
+  readonly discoverer: Member | undefined;
+  readonly champion: Member | undefined;
   readonly timezone: string;
   readonly error: string | null;
 }) {
-  const { state } = useAppState();
   const [window, setWindow] = useState<TimeWindow>("all");
   const accent = SERIES_ACCENT[flavor.series];
   return (
@@ -71,44 +72,60 @@ function FlavorDetailBody({
       />
       <PersonalSection entry={mine} timezone={timezone} />
       {club !== undefined && (
-        <ClubSection
-          club={club}
-          entry={clubEntry}
-          discoverer={clubEntry && memberById(state, clubEntry.firstDiscovererId)}
-          champion={clubEntry && memberById(state, clubEntry.championId)}
-        />
+        <ClubSection club={club} entry={clubEntry} discoverer={discoverer} champion={champion} />
       )}
       <GlobalSection flavor={flavor} window={window} onWindow={setWindow} />
     </div>
   );
 }
 
-function useFlavorDetailData(flavorId: string, clubId: string | null) {
+function extractAttribution(detail: ClubDetailView | undefined, flavorId: string) {
+  if (detail === undefined) {
+    return { club: undefined, clubEntry: undefined, discoverer: undefined, champion: undefined };
+  }
+  const rawEntry = detail.dexItems.find((i) => i.flavorId === flavorId);
+  const clubEntry: ClubDexEntry | undefined =
+    rawEntry === undefined
+      ? undefined
+      : {
+          count: rawEntry.count,
+          firstDiscovererId: rawEntry.firstDiscovererId,
+          firstAt: rawEntry.firstAt,
+          championId: rawEntry.championId,
+          championCount: rawEntry.championCount,
+        };
+  const discoverer =
+    clubEntry === undefined
+      ? undefined
+      : detail.members.find((m) => m.id === clubEntry.firstDiscovererId);
+  const champion =
+    clubEntry === undefined ? undefined : detail.members.find((m) => m.id === clubEntry.championId);
+  return { club: detail.club, clubEntry, discoverer, champion };
+}
+
+function useFlavorSheetModel(flavorId: string, clubId: string | null) {
   const { state } = useAppState();
   const auth = useAuth();
   const analyticsState = usePersonalAnalytics({ window: "all", offBrand: false });
+  const clubDetailState = useClubDetail(auth.configured ? clubId : (clubId ?? HOME_CLUB_ID), "all");
   const flavor = flavorById(flavorId);
+  const clubData = extractAttribution(
+    clubDetailState.mode === "ready" ? clubDetailState.data : undefined,
+    flavorId,
+  );
   const timezone = resolveSheetTimezone({
     analyticsState,
     configured: auth.configured,
     profileTz: auth.profile?.timezone,
     state,
   });
-  const club = resolveDetailClub({ configured: auth.configured, clubId, clubs: state.clubs });
   const localMine = useMemo(
     () => personalDex(state.checkIns, ME_ID, CANONICAL_MONSTER_IDS).get(flavorId),
     [state.checkIns, flavorId],
   );
   const mine = pickPersonalDexEntry({ loadState: analyticsState, flavorId, localEntry: localMine });
-  const clubEntry = useMemo(
-    () =>
-      club === undefined
-        ? undefined
-        : clubDex(clubCheckIns(state, club.id), CANONICAL_MONSTER_IDS).get(flavorId),
-    [state, club, flavorId],
-  );
   const error = analyticsState.mode === "error" ? analyticsState.message : null;
-  return { flavor, club, mine, clubEntry, timezone, error };
+  return { flavor, clubData, timezone, mine, error };
 }
 
 export function FlavorDetailSheet({
@@ -120,23 +137,25 @@ export function FlavorDetailSheet({
   readonly clubId: string | null;
   readonly onClose: () => void;
 }) {
-  const data = useFlavorDetailData(flavorId, clubId);
-  if (data.flavor === undefined) return null;
-  const unlocked = data.mine !== undefined || data.clubEntry !== undefined;
+  const model = useFlavorSheetModel(flavorId, clubId);
+  if (model.flavor === undefined) return null;
+  const unlocked = model.mine !== undefined || model.clubData.clubEntry !== undefined;
   return (
     <Sheet
-      title={unlocked ? data.flavor.name : "Locked Flavor"}
-      subtitle={`${data.flavor.series} Series`}
+      title={unlocked ? model.flavor.name : "Locked Flavor"}
+      subtitle={`${model.flavor.series} Series`}
       onClose={onClose}
       tall
     >
       <FlavorDetailBody
-        flavor={data.flavor}
-        club={data.club}
-        mine={data.mine}
-        clubEntry={data.clubEntry}
-        timezone={data.timezone}
-        error={data.error}
+        flavor={model.flavor}
+        club={model.clubData.club}
+        mine={model.mine}
+        clubEntry={model.clubData.clubEntry}
+        discoverer={model.clubData.discoverer}
+        champion={model.clubData.champion}
+        timezone={model.timezone}
+        error={model.error}
       />
     </Sheet>
   );

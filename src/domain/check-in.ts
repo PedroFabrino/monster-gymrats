@@ -157,6 +157,7 @@ export const CreateCheckInInputSchema = z
         series: FlavorSeriesSchema,
       })
       .nullable(),
+    clubIds: z.array(z.string().trim().min(1).max(64)).max(50).optional().default([]),
   })
   .refine((data) => data.flavorId !== null || data.flavorRequest !== null, {
     message: "Select a canonical Flavor or submit a Flavor Request",
@@ -167,7 +168,8 @@ export const CreateCheckInInputSchema = z
     path: ["overrideUnverified"],
   });
 
-export type CreateCheckInInput = z.infer<typeof CreateCheckInInputSchema>;
+export type CreateCheckInInput = z.input<typeof CreateCheckInInputSchema>;
+export type ParsedCreateCheckInInput = z.infer<typeof CreateCheckInInputSchema>;
 
 export function createCheckIn(input: NewCheckInInput): CheckIn {
   return {

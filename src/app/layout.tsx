@@ -5,6 +5,7 @@ import { AnalyticsGatewayProvider } from "@/state/AnalyticsGatewayProvider";
 import { AppStateProvider } from "@/state/AppStateProvider";
 import { AuthProvider } from "@/state/AuthProvider";
 import { CheckInGatewayProvider } from "@/state/CheckInGatewayProvider";
+import { ClubGatewayProvider } from "@/state/ClubGatewayProvider";
 import { UiProvider } from "@/state/UiProvider";
 import "./globals.css";
 
@@ -31,9 +32,11 @@ export default function RootLayout({ children }: { readonly children: ReactNode 
           <AuthProvider>
             <CheckInGatewayProvider>
               <AnalyticsGatewayProvider>
-                <UiProvider>
-                  <AppShell>{children}</AppShell>
-                </UiProvider>
+                <ClubGatewayProvider>
+                  <UiProvider>
+                    <AppShell>{children}</AppShell>
+                  </UiProvider>
+                </ClubGatewayProvider>
               </AnalyticsGatewayProvider>
             </CheckInGatewayProvider>
           </AuthProvider>

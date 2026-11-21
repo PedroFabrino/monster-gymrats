@@ -49,6 +49,7 @@ export const CLUBS: readonly Club[] = [
     memberIds: NIGHT_SHIFT_MEMBERS,
     adminIds: ["u-pedro", ME_ID],
     tagline: "Graveyard shift. Green cans. No excuses.",
+    photoMandatory: true,
   },
   {
     id: "ultra-society",
@@ -57,6 +58,7 @@ export const CLUBS: readonly Club[] = [
     memberIds: [ME_ID, "u-bia", "u-marina", "u-ana", "u-julia"],
     adminIds: ["u-bia"],
     tagline: "White cans only (mostly).",
+    photoMandatory: true,
   },
   {
     id: "fridge-raiders",
@@ -65,6 +67,7 @@ export const CLUBS: readonly Club[] = [
     memberIds: [ME_ID, "u-diego", "u-felipe", "u-camila", "u-joao", "u-nico", "u-leo"],
     adminIds: ["u-diego"],
     tagline: "Whoever empties the fridge restocks it.",
+    photoMandatory: true,
   },
   {
     id: "gas-station-gang",
@@ -73,6 +76,7 @@ export const CLUBS: readonly Club[] = [
     memberIds: ["u-nico", "u-leo", "u-sam", "u-vic"],
     adminIds: ["u-sam"],
     tagline: "Every pump stop is a Check-In.",
+    photoMandatory: true,
   },
 ];
 

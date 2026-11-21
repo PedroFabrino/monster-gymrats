@@ -69,7 +69,22 @@ export type AppAction =
   | { readonly type: "reset_profile" }
   | { readonly type: "create_challenge"; readonly challenge: Omit<Challenge, "id"> }
   | { readonly type: "toggle_join_challenge"; readonly challengeId: string }
-  | { readonly type: "create_club"; readonly name: string }
+  | {
+      readonly type: "create_club";
+      readonly name: string;
+      readonly tagline?: string;
+      readonly photoMandatory?: boolean;
+    }
+  | {
+      readonly type: "update_club_settings";
+      readonly clubId: string;
+      readonly name?: string;
+      readonly tagline?: string;
+      readonly photoMandatory?: boolean;
+      readonly regenerateInviteCode?: boolean;
+    }
+  | { readonly type: "replace_clubs"; readonly clubs: readonly Club[] }
+  | { readonly type: "upsert_club"; readonly club: Club }
   | { readonly type: "join_club"; readonly clubId: string }
   | { readonly type: "toggle_notification_pref"; readonly kind: NotificationKind }
   | { readonly type: "mark_notifications_read" }

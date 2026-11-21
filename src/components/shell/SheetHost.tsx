@@ -6,6 +6,7 @@ import { CheckInFlow } from "@/components/checkin/CheckInFlow";
 import { ChallengeDetailSheet } from "@/components/challenges/ChallengeDetailSheet";
 import { CreateChallengeSheet } from "@/components/challenges/CreateChallengeSheet";
 import { CreateClubSheet, JoinClubSheet } from "@/components/clubs/ClubFormSheets";
+import { ClubSettingsSheet } from "@/components/clubs/ClubSettingsSheet";
 import { FlavorDetailSheet } from "@/components/dex/FlavorDetailSheet";
 import { InstallGuideSheet } from "@/components/onboarding/InstallGuideSheet";
 import { ProfileSheet } from "@/components/stats/ProfileSheet";
@@ -36,6 +37,7 @@ const RENDERERS: SheetRendererMap = {
   notifications: (_, onClose) => <NotificationsSheet onClose={onClose} />,
   create_club: (_, onClose) => <CreateClubSheet onClose={onClose} />,
   join_club: (_, onClose) => <JoinClubSheet onClose={onClose} />,
+  club_settings: (s, onClose) => <ClubSettingsSheet clubId={s.clubId} onClose={onClose} />,
 };
 
 function renderSheet<K extends SheetRoute["kind"]>(

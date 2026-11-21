@@ -1,13 +1,16 @@
 import type { GlobalFlavorCountsResponse, PersonalAnalyticsResponse } from "@/domain/analytics";
 import type { AuthUser, OAuthProvider } from "@/domain/auth";
 import type { CreateCheckInInput } from "@/domain/check-in";
+import type { ClubDetailView, ClubInvitePreview } from "@/domain/club";
 import type { ImageMimeType } from "@/domain/image-fingerprint";
 import type { FlavorCount } from "@/domain/stats";
 import type { IdentifyResult, VisionDetection } from "@/domain/vision";
 import type {
   Brand,
   CatalogFlavorRequest,
+  Club,
   Flavor,
+  GroupShare,
   Member,
   PhotoFingerprint,
   ProfileUpdate,
@@ -100,6 +103,61 @@ export interface CheckInRepository {
   }): Promise<number>;
 }
 
+export interface ClubRepository {
+  listByMember(memberId: string): Promise<readonly Club[]>;
+  findById(clubId: string): Promise<Club | null>;
+  findInvitePreview(code: string): Promise<ClubInvitePreview | null>;
+  createClub(club: Club, creatorId: string): Promise<Club>;
+  updateClub(club: Club): Promise<Club>;
+  joinByCode(code: string, memberId: string): Promise<Club | null>;
+  listMembersByIds(memberIds: readonly string[]): Promise<readonly Member[]>;
+  createGroupShares(
+    shares: readonly GroupShare[],
+    sharedBy: string,
+  ): Promise<readonly GroupShare[]>;
+  listClubCheckIns(clubId: string): Promise<readonly StoredCheckIn[]>;
+}
+
+export type ClubListOutcome =
+  | { readonly ok: true; readonly clubs: readonly Club[] }
+  | { readonly ok: false; readonly message: string };
+
+export type ClubMutationOutcome =
+  { readonly ok: true; readonly club: Club } | { readonly ok: false; readonly message: string };
+
+export type ClubDetailOutcome =
+  | { readonly ok: true; readonly detail: ClubDetailView }
+  | { readonly ok: false; readonly message: string };
+
+export type ClubInvitePreviewOutcome =
+  | { readonly ok: true; readonly preview: ClubInvitePreview }
+  | { readonly ok: false; readonly message: string };
+
+export interface BrowserClubGateway {
+  listMyClubs(signal?: AbortSignal): Promise<ClubListOutcome>;
+  createClub(
+    input: { readonly name: string; readonly tagline?: string; readonly photoMandatory?: boolean },
+    signal?: AbortSignal,
+  ): Promise<ClubMutationOutcome>;
+  updateClubSettings(
+    clubId: string,
+    input: {
+      readonly name?: string;
+      readonly tagline?: string;
+      readonly photoMandatory?: boolean;
+      readonly regenerateInviteCode?: boolean;
+    },
+    signal?: AbortSignal,
+  ): Promise<ClubMutationOutcome>;
+  joinClubByCode(code: string, signal?: AbortSignal): Promise<ClubMutationOutcome>;
+  getInvitePreview(code: string, signal?: AbortSignal): Promise<ClubInvitePreviewOutcome>;
+  getClubDetail(
+    clubId: string,
+    window: TimeWindow,
+    signal?: AbortSignal,
+  ): Promise<ClubDetailOutcome>;
+}
+
 export type PersonalAnalyticsOutcome =
   | { readonly ok: true; readonly data: PersonalAnalyticsResponse }
   | { readonly ok: false; readonly message: string };
@@ -141,6 +199,7 @@ export type CreateCheckInClientOutcome =
       readonly ok: true;
       readonly checkIn: StoredCheckIn;
       readonly flavorRequest: CatalogFlavorRequest | null;
+      readonly shares?: readonly GroupShare[];
     }
   | { readonly ok: false; readonly code: string; readonly message: string };
 

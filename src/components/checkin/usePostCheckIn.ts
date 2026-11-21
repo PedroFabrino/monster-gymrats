@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { BrowserCheckInGateway } from "@/application/ports";
+import { ME_ID } from "@/data/mock-data";
 import { isWithinRetroWindow } from "@/domain/check-in";
 import type { ShareOption } from "@/domain/fanout";
 import { findDuplicatePhoto } from "@/domain/image-fingerprint";
@@ -9,6 +10,8 @@ import type { AppAction, PostCheckInPayload } from "@/state/app-state";
 import { useAppState } from "@/state/AppStateProvider";
 import { useAuth } from "@/state/AuthProvider";
 import { useCheckInGateway } from "@/state/CheckInGatewayProvider";
+import { useClubInvalidation } from "@/state/ClubGatewayProvider";
+import { activeMemberId } from "@/state/clubs-state";
 import { useUi } from "@/state/UiProvider";
 import {
   applyServerCheckInToPayload,
@@ -19,6 +22,7 @@ import type { CheckInDraft } from "./draft";
 
 async function syncWithServerIfSignedIn(input: {
   readonly draft: CheckInDraft;
+  readonly options: readonly ShareOption[];
   readonly payload: PostCheckInPayload;
   readonly realNowIso: string;
   readonly authenticated: boolean;
@@ -28,7 +32,7 @@ async function syncWithServerIfSignedIn(input: {
   readonly setPostError: (message: string | null) => void;
 }): Promise<PostCheckInPayload | null> {
   const apiInput = input.authenticated
-    ? buildCreateCheckInApiInput(input.draft, input.realNowIso)
+    ? buildCreateCheckInApiInput(input.draft, input.realNowIso, input.options)
     : null;
   if (apiInput === null) return input.payload;
   input.setPosting(true);
@@ -39,7 +43,7 @@ async function syncWithServerIfSignedIn(input: {
       input.setPostError(res.message);
       return null;
     }
-    return applyServerCheckInToPayload(input.payload, res.checkIn);
+    return applyServerCheckInToPayload(input.payload, res.checkIn, res.shares);
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") return null;
     input.setPostError("Network error while posting Check-In");
@@ -53,12 +57,14 @@ interface RunPostCtx {
   readonly draft: CheckInDraft;
   readonly options: readonly ShareOption[];
   readonly state: ReturnType<typeof useAppState>["state"];
+  readonly memberId: string;
   readonly authenticated: boolean;
   readonly gateway: BrowserCheckInGateway;
   readonly abortRef: { current: AbortController | null };
   readonly setPosting: (busy: boolean) => void;
   readonly setPostError: (message: string | null) => void;
   readonly dispatch: (action: AppAction) => void;
+  readonly invalidateClubs: () => void;
   readonly showToast: (msg: string) => void;
   readonly onClose: () => void;
 }
@@ -88,6 +94,7 @@ async function runPostSubmission(ctx: RunPostCtx) {
     seq: ctx.state.seq,
     nowIso: ctx.state.nowIso,
     realNowIso,
+    memberId: ctx.memberId,
   });
   const localErr = localValidationError(initial, ctx.state);
   if (localErr !== null) return ctx.setPostError(localErr);
@@ -96,6 +103,7 @@ async function runPostSubmission(ctx: RunPostCtx) {
   ctx.abortRef.current = controller;
   const synced = await syncWithServerIfSignedIn({
     draft: ctx.draft,
+    options: ctx.options,
     payload: initial,
     realNowIso,
     authenticated: ctx.authenticated,
@@ -106,6 +114,7 @@ async function runPostSubmission(ctx: RunPostCtx) {
   });
   if (synced === null) return;
   ctx.dispatch({ type: "post_check_in", payload: synced });
+  if (ctx.authenticated) ctx.invalidateClubs();
   const count = synced.shares.length;
   ctx.showToast(`Check-In posted to ${count} place${count === 1 ? "" : "s"}`);
   ctx.onClose();
@@ -120,6 +129,7 @@ export function usePostSubmission(input: {
   const { state, dispatch } = useAppState();
   const auth = useAuth();
   const gateway = useCheckInGateway();
+  const { invalidateClubs } = useClubInvalidation();
   const { showToast } = useUi();
   const abortRef = useRef<AbortController | null>(null);
   const [posting, setPosting] = useState(false);
@@ -129,16 +139,24 @@ export function usePostSubmission(input: {
 
   const post = async () => {
     if (input.draft === null || input.options === null) return;
+    const resolvedMemberId =
+      activeMemberId({
+        configured: auth.configured,
+        authStatus: auth.status,
+        userId: auth.user?.id ?? null,
+      }) || ME_ID;
     await runPostSubmission({
       draft: input.draft,
       options: input.options,
       state,
+      memberId: resolvedMemberId,
       authenticated: auth.status === "authenticated",
       gateway,
       abortRef,
       setPosting,
       setPostError,
       dispatch,
+      invalidateClubs,
       showToast,
       onClose: input.onClose,
     });

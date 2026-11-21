@@ -65,7 +65,7 @@ export interface CheckInTableStore {
   }>;
 }
 
-function rowToStoredCheckIn(raw: unknown): StoredCheckIn {
+export function rowToStoredCheckIn(raw: unknown): StoredCheckIn {
   const row = CheckInRowSchema.parse(raw);
   return {
     id: row.id,
@@ -90,7 +90,7 @@ function rowToStoredCheckIn(raw: unknown): StoredCheckIn {
   };
 }
 
-const CHECK_IN_COLS =
+export const CHECK_IN_COLS =
   "id, member_id, brand_slug, flavor_id, requested_flavor_name, volume_ml, rating, price_cents, caption, photo_path, photo_sha256, photo_phash, exif_captured_at, consumed_at, posted_at, retroactive, unverified, off_brand, status";
 
 /** Wraps a SupabaseClient in a narrow CheckInTableStore boundary. */

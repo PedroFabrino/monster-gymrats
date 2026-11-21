@@ -14,7 +14,7 @@ const MemberRowSchema = z.object({
   signature_flavor_id: z.string(),
 });
 
-const MEMBER_COLUMNS =
+export const MEMBER_COLUMNS =
   "id, display_name, handle, avatar_color, avatar_url, timezone, signature_flavor_id";
 
 export interface MemberRowResult {
@@ -27,7 +27,7 @@ export interface MemberTableStore {
   upsertRow(row: Readonly<Record<string, unknown>>, columns: string): Promise<MemberRowResult>;
 }
 
-function rowToMember(raw: unknown): Member {
+export function rowToMember(raw: unknown): Member {
   const row = MemberRowSchema.parse(raw);
   return {
     id: row.id,

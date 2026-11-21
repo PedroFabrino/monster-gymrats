@@ -5,8 +5,9 @@ import Link from "next/link";
 import { TopBar } from "@/components/shell/TopBar";
 import { daysUntil } from "@/domain/time";
 import { useAppState } from "@/state/AppStateProvider";
+import { useAuth } from "@/state/AuthProvider";
 import { useUi } from "@/state/UiProvider";
-import { myClubs } from "@/state/selectors";
+import { useClubsList } from "@/state/useClubs";
 import { ClubCard } from "./ClubCard";
 
 function CommunityBanner() {
@@ -56,31 +57,61 @@ function ClubActions() {
   );
 }
 
-export function ClubsHome() {
-  const { state } = useAppState();
-  const clubs = myClubs(state);
+function ClubsListBody() {
+  const clubsState = useClubsList();
+  if (clubsState.mode === "error") {
+    return (
+      <p
+        role="alert"
+        className="rounded-xl border border-status-dispute/40 bg-status-dispute/10 px-3 py-2 text-xs text-status-dispute"
+      >
+        {clubsState.message}
+      </p>
+    );
+  }
+  if (clubsState.mode === "loading") {
+    return <p className="py-6 text-center text-sm text-ink-muted">Loading Clubs...</p>;
+  }
+  const clubs = clubsState.mode === "ready" ? clubsState.data : [];
   return (
     <>
-      <TopBar />
-      <div className="flex flex-col gap-4 px-4 pt-4">
-        <ClubActions />
-        <CommunityBanner />
-        <div className="flex items-center justify-between pt-2">
-          <h2 className="eyebrow">Your Clubs • {clubs.length}</h2>
-        </div>
+      <div className="flex items-center justify-between pt-2">
+        <h2 className="eyebrow">Your Clubs • {clubs.length}</h2>
+      </div>
+      {clubs.length === 0 ? (
+        <p className="card p-5 text-center text-sm text-ink-muted">
+          No Clubs joined yet. Create one or join with a friend&apos;s invite code.
+        </p>
+      ) : (
         <div className="flex flex-col gap-3">
           {clubs.map((club) => (
             <ClubCard key={club.id} club={club} />
           ))}
         </div>
-        <Link
-          href="/join/night-shift"
-          className="flex items-center gap-3 rounded-2xl border border-dashed border-hairline p-4 text-sm text-ink-muted transition-colors hover:border-volt/40 hover:text-ink"
-        >
-          <Mail className="h-5 w-5 text-series-ultra" />
-          <span className="flex-1">Preview the friend invite and onboarding flow</span>
-          <ArrowRight className="h-4 w-4" />
-        </Link>
+      )}
+    </>
+  );
+}
+
+export function ClubsHome() {
+  const auth = useAuth();
+  return (
+    <>
+      <TopBar />
+      <div className="flex flex-col gap-4 px-4 pt-4">
+        <ClubActions />
+        {!auth.configured && <CommunityBanner />}
+        <ClubsListBody />
+        {!auth.configured && (
+          <Link
+            href="/join/night-shift"
+            className="flex items-center gap-3 rounded-2xl border border-dashed border-hairline p-4 text-sm text-ink-muted transition-colors hover:border-volt/40 hover:text-ink"
+          >
+            <Mail className="h-5 w-5 text-series-ultra" />
+            <span className="flex-1">Preview the friend invite and onboarding flow</span>
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        )}
       </div>
     </>
   );

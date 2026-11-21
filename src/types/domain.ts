@@ -152,6 +152,7 @@ export interface Club {
   readonly memberIds: readonly string[];
   readonly adminIds: readonly string[];
   readonly tagline: string;
+  readonly photoMandatory?: boolean;
 }
 
 export type ChallengeScope = "club" | "community";

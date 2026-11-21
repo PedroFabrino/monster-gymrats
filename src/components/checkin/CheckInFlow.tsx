@@ -1,27 +1,22 @@
 "use client";
 
 import { ArrowLeft } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Sheet } from "@/components/ui/Sheet";
-import { FLAVORS } from "@/data/flavors";
-import { ME_ID } from "@/data/mock-data";
-import type { SamplePreset } from "@/data/presets";
-import { buildShareOptions, toggleShareOption, type ShareOption } from "@/domain/fanout";
-import { addHours } from "@/domain/time";
-import { interpretVision } from "@/domain/vision";
+import type { ShareOption } from "@/domain/fanout";
 import { useAppState } from "@/state/AppStateProvider";
-import { useCheckInGateway } from "@/state/CheckInGatewayProvider";
-import type { Flavor } from "@/types/domain";
+import { useAuth } from "@/state/AuthProvider";
+import { activeMemberId } from "@/state/clubs-state";
+import { useClubsList } from "@/state/useClubs";
 import { CaptureStep, type CaptureSource } from "./CaptureStep";
 import { DetailsFields } from "./DetailsFields";
 import { IdentifyPanel } from "./IdentifyPanel";
 import { ShareStep } from "./ShareStep";
-import { inferRetroHours } from "./check-in-payload";
-import { canContinue, initialDraft, type CheckInDraft } from "./draft";
+import { canContinue, type CheckInDraft } from "./draft";
+import { buildFlowHandlers, useCatalogList, usePresetScan } from "./useCheckInFlowHelpers";
 import { usePhotoCaptureActions } from "./usePhotoCapture";
 import { usePostSubmission } from "./usePostCheckIn";
 
-const SCAN_MS = 1200;
 const STEP_TITLES = ["Snap Your Can", "Confirm Flavor", "Share To"] as const;
 
 function StepDots({ step }: { readonly step: number }) {
@@ -69,126 +64,36 @@ function FlowFooter(input: {
   );
 }
 
-function useCatalogList(): readonly Flavor[] {
-  const gateway = useCheckInGateway();
-  const [catalog, setCatalog] = useState<readonly Flavor[]>(FLAVORS);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void gateway
-      .listCatalog(controller.signal)
-      .then((res) => {
-        if (!controller.signal.aborted && res.ok && res.flavors.length > 0) {
-          setCatalog(res.flavors);
-        }
-      })
-      .catch((error) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-      });
-    return () => controller.abort();
-  }, [gateway]);
-
-  return catalog;
-}
-
-function usePresetScan(opts: {
-  readonly scanning: CaptureSource | null;
-  readonly catalog: readonly Flavor[];
-  readonly setScanning: (v: CaptureSource | null) => void;
-  readonly setNonCan: (v: CaptureSource | null) => void;
-  readonly setDraft: (v: CheckInDraft | null) => void;
-}) {
-  const { scanning, catalog, setScanning, setNonCan, setDraft } = opts;
-  useEffect(() => {
-    if (scanning === null || scanning.previewUrl !== null) return undefined;
-    const timer = window.setTimeout(() => {
-      const result = interpretVision(scanning.preset.visionResponse, catalog);
-      if (result.kind === "non_can") setNonCan(scanning);
-      else setDraft(initialDraft({ preset: scanning.preset, result, catalog, unverified: false }));
-      setScanning(null);
-    }, SCAN_MS);
-    return () => window.clearTimeout(timer);
-  }, [scanning, catalog, setScanning, setNonCan, setDraft]);
-}
-
-function unverifiedDraftFrom(
-  source: CaptureSource,
-  catalog: readonly Flavor[],
-  capture: ReturnType<typeof usePhotoCaptureActions>,
-) {
-  const photo = capture.capturedPhoto;
-  return initialDraft({
-    preset: source.preset,
-    result: { kind: "non_can" },
-    catalog,
-    unverified: true,
-    uploadedPhoto: photo,
-    retroHours:
-      photo === null ? 0 : inferRetroHours(photo.exifCapturedAt, new Date().toISOString()),
-  });
-}
-
-function shareOptionsFor(draft: CheckInDraft, state: ReturnType<typeof useAppState>["state"]) {
-  const consumedAt = addHours(state.nowIso, -draft.retroHours);
-  return buildShareOptions(
-    { memberId: ME_ID, brand: draft.brand, consumedAt },
-    state.clubs,
-    state.challenges,
-  );
-}
-
-function buildFlowHandlers(ctx: {
-  readonly state: ReturnType<typeof useAppState>["state"];
-  readonly catalog: readonly Flavor[];
-  readonly nonCan: CaptureSource | null;
-  readonly draft: CheckInDraft | null;
-  readonly options: readonly ShareOption[] | null;
-  readonly capture: ReturnType<typeof usePhotoCaptureActions>;
-  readonly submit: ReturnType<typeof usePostSubmission>;
-  readonly setScanning: (v: CaptureSource | null) => void;
-  readonly setNonCan: (v: CaptureSource | null) => void;
-  readonly setDraft: (v: CheckInDraft | null) => void;
-  readonly setOptions: (v: readonly ShareOption[] | null) => void;
-}) {
+function useActiveShareClubs() {
+  const auth = useAuth();
+  const clubsState = useClubsList();
   return {
-    goShare: () => {
-      if (ctx.draft === null) return;
-      ctx.submit.clearPostError();
-      ctx.setOptions(shareOptionsFor(ctx.draft, ctx.state));
-    },
-    pickPreset: (preset: SamplePreset) => {
-      ctx.capture.clearCapture();
-      ctx.setScanning({ preset, previewUrl: null });
-    },
-    retake: () => {
-      ctx.capture.clearCapture();
-      ctx.setNonCan(null);
-    },
-    postAnyway: () => {
-      if (ctx.nonCan !== null) {
-        ctx.setDraft(unverifiedDraftFrom(ctx.nonCan, ctx.catalog, ctx.capture));
-      }
-      ctx.setNonCan(null);
-    },
-    toggleShare: (key: string) => {
-      if (ctx.options !== null) ctx.setOptions(toggleShareOption(ctx.options, key));
-    },
+    configured: auth.configured,
+    memberId: activeMemberId({
+      configured: auth.configured,
+      authStatus: auth.status,
+      userId: auth.user?.id ?? null,
+    }),
+    clubs: clubsState.mode === "ready" ? clubsState.data : [],
   };
 }
 
 function useCheckInController(onClose: () => void) {
   const { state } = useAppState();
+  const { configured, memberId, clubs } = useActiveShareClubs();
   const catalog = useCatalogList();
   const [scanning, setScanning] = useState<CaptureSource | null>(null);
   const [nonCan, setNonCan] = useState<CaptureSource | null>(null);
   const [draft, setDraft] = useState<CheckInDraft | null>(null);
   const [options, setOptions] = useState<readonly ShareOption[] | null>(null);
-
   usePresetScan({ scanning, catalog, setScanning, setNonCan, setDraft });
   const capture = usePhotoCaptureActions({ catalog, setScanning, setNonCan, setDraft });
   const submit = usePostSubmission({ draft, options, onClose });
   const handlers = buildFlowHandlers({
     state,
+    configured,
+    memberId,
+    clubs,
     catalog,
     nonCan,
     draft,
@@ -200,7 +105,6 @@ function useCheckInController(onClose: () => void) {
     setDraft,
     setOptions,
   });
-
   return {
     catalog,
     scanning,

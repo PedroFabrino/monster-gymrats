@@ -58,6 +58,43 @@ export async function readApiErrorMessage(
   }
 }
 
+/** Performs a timeout-protected JSON request, rethrowing AbortError and normalizing failures. */
+export async function fetchJsonRequest(
+  url: string,
+  options: {
+    readonly method: "GET" | "POST" | "PATCH";
+    readonly fallbackMessage: string;
+    readonly body?: unknown;
+    readonly signal?: AbortSignal | undefined;
+  },
+): Promise<
+  { readonly ok: true; readonly raw: unknown } | { readonly ok: false; readonly message: string }
+> {
+  try {
+    const baseInit: RequestInit = {
+      method: options.method,
+      ...(options.body === undefined
+        ? {}
+        : {
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(options.body),
+          }),
+    };
+    const init = options.signal === undefined ? baseInit : { ...baseInit, signal: options.signal };
+    const response = await fetchWithTimeout(url, init);
+    if (!response.ok) {
+      return { ok: false, message: await readApiErrorMessage(response, options.fallbackMessage) };
+    }
+    return { ok: true, raw: await response.json() };
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    if (error instanceof SyntaxError) {
+      return { ok: false, message: "Unexpected server response format" };
+    }
+    return { ok: false, message: options.fallbackMessage };
+  }
+}
+
 /** Performs a timeout-protected JSON GET request, rethrowing AbortError and normalizing failures. */
 export async function fetchJsonGet(
   url: string,
@@ -66,18 +103,5 @@ export async function fetchJsonGet(
 ): Promise<
   { readonly ok: true; readonly raw: unknown } | { readonly ok: false; readonly message: string }
 > {
-  try {
-    const init: RequestInit = signal === undefined ? { method: "GET" } : { method: "GET", signal };
-    const response = await fetchWithTimeout(url, init);
-    if (!response.ok) {
-      return { ok: false, message: await readApiErrorMessage(response, fallbackMessage) };
-    }
-    return { ok: true, raw: await response.json() };
-  } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
-    if (error instanceof SyntaxError) {
-      return { ok: false, message: "Unexpected server response format" };
-    }
-    return { ok: false, message: fallbackMessage };
-  }
+  return fetchJsonRequest(url, { method: "GET", fallbackMessage, signal });
 }

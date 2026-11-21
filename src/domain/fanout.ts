@@ -1,4 +1,5 @@
 import type { BrandId, Challenge, Club } from "@/types/domain";
+import { isPhotoMandatory } from "./club";
 import { brandAllowed, isChallengeActiveAt } from "./eligibility";
 
 export interface ShareOption {
@@ -14,6 +15,19 @@ export interface ShareContext {
   readonly memberId: string;
   readonly brand: BrandId;
   readonly consumedAt: string;
+  readonly unverified?: boolean;
+}
+
+function clubShareOption(club: Club, unverified: boolean | undefined): ShareOption {
+  const blocked = unverified === true && isPhotoMandatory(club);
+  return {
+    key: `club:${club.id}`,
+    targetType: "club",
+    targetId: club.id,
+    label: club.name,
+    selected: !blocked,
+    blockedReason: blocked ? "Verified can photo required" : null,
+  };
 }
 
 export function buildShareOptions(
@@ -23,14 +37,7 @@ export function buildShareOptions(
 ): readonly ShareOption[] {
   const myClubs = clubs.filter((c) => c.memberIds.includes(context.memberId));
   const myClubIds = new Set(myClubs.map((c) => c.id));
-  const clubOptions = myClubs.map((club): ShareOption => ({
-    key: `club:${club.id}`,
-    targetType: "club",
-    targetId: club.id,
-    label: club.name,
-    selected: true,
-    blockedReason: null,
-  }));
+  const clubOptions = myClubs.map((club) => clubShareOption(club, context.unverified));
   const challengeOptions = challenges
     .filter(
       (ch) =>
