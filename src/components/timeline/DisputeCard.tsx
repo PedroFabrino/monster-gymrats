@@ -52,10 +52,12 @@ function AdminResolutionButtons({
 
 function VoteOrReplyButton({
   checkInId,
+  clubId,
   voted,
   isOwn,
 }: {
   readonly checkInId: string;
+  readonly clubId: string | null;
   readonly voted: boolean;
   readonly isOwn: boolean;
 }) {
@@ -65,7 +67,7 @@ function VoteOrReplyButton({
     return (
       <button
         type="button"
-        onClick={() => openSheet({ kind: "comments", checkInId })}
+        onClick={() => openSheet({ kind: "comments", checkInId, clubId })}
         className="press flex items-center gap-1 rounded-lg border border-hairline px-3 py-1.5 text-xs font-semibold text-ink hover:border-volt/50"
       >
         <MessageCircle className="h-3.5 w-3.5 text-volt" /> Reply with proof
@@ -139,6 +141,7 @@ export function DisputeCard({
       <div className="mt-3 flex flex-wrap gap-2">
         <VoteOrReplyButton
           checkInId={checkIn.id}
+          clubId={club?.id ?? null}
           voted={dispute.voterIds.includes(ME_ID)}
           isOwn={checkIn.memberId === ME_ID}
         />

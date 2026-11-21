@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { BrowserCheckInGateway } from "@/application/ports";
-import { ME_ID } from "@/data/mock-data";
 import { isWithinRetroWindow } from "@/domain/check-in";
 import type { ShareOption } from "@/domain/fanout";
 import { findDuplicatePhoto } from "@/domain/image-fingerprint";
@@ -10,8 +9,8 @@ import type { AppAction, PostCheckInPayload } from "@/state/app-state";
 import { useAppState } from "@/state/AppStateProvider";
 import { useAuth } from "@/state/AuthProvider";
 import { useCheckInGateway } from "@/state/CheckInGatewayProvider";
-import { useClubInvalidation } from "@/state/ClubGatewayProvider";
-import { activeMemberId } from "@/state/clubs-state";
+import { useClubInvalidation, useClubTimelineInvalidation } from "@/state/ClubGatewayProvider";
+import { activeMemberIdOrDemo } from "@/state/clubs-state";
 import { useUi } from "@/state/UiProvider";
 import {
   applyServerCheckInToPayload,
@@ -65,6 +64,7 @@ interface RunPostCtx {
   readonly setPostError: (message: string | null) => void;
   readonly dispatch: (action: AppAction) => void;
   readonly invalidateClubs: () => void;
+  readonly invalidateTimeline: () => void;
   readonly showToast: (msg: string) => void;
   readonly onClose: () => void;
 }
@@ -114,10 +114,21 @@ async function runPostSubmission(ctx: RunPostCtx) {
   });
   if (synced === null) return;
   ctx.dispatch({ type: "post_check_in", payload: synced });
-  if (ctx.authenticated) ctx.invalidateClubs();
+  if (ctx.authenticated) {
+    ctx.invalidateClubs();
+    ctx.invalidateTimeline();
+  }
   const count = synced.shares.length;
   ctx.showToast(`Check-In posted to ${count} place${count === 1 ? "" : "s"}`);
   ctx.onClose();
+}
+
+function resolvePostMemberId(auth: ReturnType<typeof useAuth>): string {
+  return activeMemberIdOrDemo({
+    configured: auth.configured,
+    authStatus: auth.status,
+    userId: auth.user?.id ?? null,
+  });
 }
 
 /** Coordinates duplicate verification and API/local persistence for Check-In posting. */
@@ -130,6 +141,7 @@ export function usePostSubmission(input: {
   const auth = useAuth();
   const gateway = useCheckInGateway();
   const { invalidateClubs } = useClubInvalidation();
+  const { invalidateTimeline } = useClubTimelineInvalidation();
   const { showToast } = useUi();
   const abortRef = useRef<AbortController | null>(null);
   const [posting, setPosting] = useState(false);
@@ -139,17 +151,11 @@ export function usePostSubmission(input: {
 
   const post = async () => {
     if (input.draft === null || input.options === null) return;
-    const resolvedMemberId =
-      activeMemberId({
-        configured: auth.configured,
-        authStatus: auth.status,
-        userId: auth.user?.id ?? null,
-      }) || ME_ID;
     await runPostSubmission({
       draft: input.draft,
       options: input.options,
       state,
-      memberId: resolvedMemberId,
+      memberId: resolvePostMemberId(auth),
       authenticated: auth.status === "authenticated",
       gateway,
       abortRef,
@@ -157,6 +163,7 @@ export function usePostSubmission(input: {
       setPostError,
       dispatch,
       invalidateClubs,
+      invalidateTimeline,
       showToast,
       onClose: input.onClose,
     });

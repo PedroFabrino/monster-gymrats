@@ -4,16 +4,24 @@ import type { CreateCheckInInput } from "@/domain/check-in";
 import type { ClubDetailView, ClubInvitePreview } from "@/domain/club";
 import type { ImageMimeType } from "@/domain/image-fingerprint";
 import type { FlavorCount } from "@/domain/stats";
+import type {
+  CheckInCommentRecord,
+  CheckInReactionRecord,
+  ClubChatMessage,
+  ClubTimelineView,
+} from "@/domain/timeline";
 import type { IdentifyResult, VisionDetection } from "@/domain/vision";
 import type {
   Brand,
   CatalogFlavorRequest,
   Club,
+  Comment,
   Flavor,
   GroupShare,
   Member,
   PhotoFingerprint,
   ProfileUpdate,
+  ReactionKind,
   StoredCheckIn,
   TimeWindow,
 } from "@/types/domain";
@@ -86,6 +94,7 @@ export interface PhotoStorageGateway {
     readonly mimeType: ImageMimeType;
     readonly bytes: Uint8Array;
   }): Promise<string | null>;
+  createSignedPhotoUrls(paths: readonly string[]): Promise<ReadonlyMap<string, string>>;
 }
 
 export interface CheckInRepository {
@@ -116,6 +125,63 @@ export interface ClubRepository {
     sharedBy: string,
   ): Promise<readonly GroupShare[]>;
   listClubCheckIns(clubId: string): Promise<readonly StoredCheckIn[]>;
+}
+
+export interface ClubTimelineRepository {
+  isCheckInSharedToClub(checkInId: string, clubId: string): Promise<boolean>;
+  listMessages(clubId: string): Promise<readonly ClubChatMessage[]>;
+  createMessage(message: ClubChatMessage): Promise<ClubChatMessage>;
+  listReactionsForCheckIns(
+    checkInIds: readonly string[],
+  ): Promise<readonly CheckInReactionRecord[]>;
+  toggleReaction(input: {
+    readonly checkInId: string;
+    readonly memberId: string;
+    readonly kind: ReactionKind;
+  }): Promise<{
+    readonly added: boolean;
+    readonly reactions: Readonly<Record<ReactionKind, readonly string[]>>;
+  }>;
+  listCommentsForCheckIns(checkInIds: readonly string[]): Promise<readonly CheckInCommentRecord[]>;
+  createComment(record: CheckInCommentRecord): Promise<Comment>;
+}
+
+export type ClubTimelineOutcome =
+  | { readonly ok: true; readonly timeline: ClubTimelineView }
+  | { readonly ok: false; readonly message: string };
+
+export type ClubChatMessageOutcome =
+  | { readonly ok: true; readonly message: ClubChatMessage }
+  | { readonly ok: false; readonly message: string };
+
+export type ToggleReactionOutcome =
+  | {
+      readonly ok: true;
+      readonly added: boolean;
+      readonly reactions: Readonly<Record<ReactionKind, readonly string[]>>;
+    }
+  | { readonly ok: false; readonly message: string };
+
+export type AddCommentOutcome =
+  | { readonly ok: true; readonly comment: Comment }
+  | { readonly ok: false; readonly message: string };
+
+export interface BrowserClubTimelineGateway {
+  getTimeline(clubId: string, signal?: AbortSignal): Promise<ClubTimelineOutcome>;
+  sendChatMessage(
+    clubId: string,
+    body: string,
+    signal?: AbortSignal,
+  ): Promise<ClubChatMessageOutcome>;
+  toggleReaction(
+    input: { readonly clubId: string; readonly checkInId: string; readonly kind: ReactionKind },
+    signal?: AbortSignal,
+  ): Promise<ToggleReactionOutcome>;
+  addComment(
+    input: { readonly clubId: string; readonly checkInId: string; readonly body: string },
+    signal?: AbortSignal,
+  ): Promise<AddCommentOutcome>;
+  subscribeClubTimeline(clubId: string, onChange: () => void): () => void;
 }
 
 export type ClubListOutcome =

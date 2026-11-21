@@ -140,6 +140,12 @@ export class FakePhotoStorageGateway implements PhotoStorageGateway {
     this.uploads.push(input);
     return `${input.memberId}/${input.checkInId}.jpg`;
   }
+
+  public async createSignedPhotoUrls(
+    paths: readonly string[],
+  ): Promise<ReadonlyMap<string, string>> {
+    return new Map(paths.map((p) => [p, `https://signed.local/${p}`]));
+  }
 }
 
 export class FakeCheckInRepository implements CheckInRepository {

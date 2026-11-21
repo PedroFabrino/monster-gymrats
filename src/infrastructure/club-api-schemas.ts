@@ -13,7 +13,7 @@ export const ClubPayloadSchema = z.object({
   photoMandatory: z.boolean().optional().default(true),
 });
 
-const MemberPayloadSchema = z.object({
+export const MemberPayloadSchema = z.object({
   id: z.string(),
   displayName: z.string(),
   handle: z.string(),

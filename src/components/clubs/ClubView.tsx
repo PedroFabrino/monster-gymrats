@@ -228,29 +228,6 @@ function ClubHeader({ club, tab, onTab, onCopy, onSettings }: ClubHeaderProps) {
   );
 }
 
-function ClubTimelineContent({ club }: { readonly club: Club }) {
-  const auth = useAuth();
-  const detailState = useClubDetail(auth.configured ? club.id : null, "all");
-  if (!auth.configured) return <TimelineTab club={club} />;
-  if (detailState.mode === "loading") {
-    return <p className="px-4 pt-8 text-center text-sm text-ink-muted">Loading Club feed...</p>;
-  }
-  if (detailState.mode !== "ready") {
-    return (
-      <p role="alert" className="px-4 pt-8 text-center text-sm text-status-dispute">
-        {detailState.mode === "error" ? detailState.message : "Unable to load Club feed"}
-      </p>
-    );
-  }
-  return (
-    <TimelineTab
-      club={club}
-      liveCheckIns={detailState.data.checkIns}
-      liveMembers={detailState.data.members}
-    />
-  );
-}
-
 export function ClubView({ club }: { readonly club: Club }) {
   const { openSheet, showToast } = useUi();
   const [tab, setTab] = useState<ClubTab>("timeline");
@@ -265,7 +242,7 @@ export function ClubView({ club }: { readonly club: Club }) {
         }
         onSettings={() => openSheet({ kind: "club_settings", clubId: club.id })}
       />
-      {tab === "timeline" && <ClubTimelineContent club={club} />}
+      {tab === "timeline" && <TimelineTab club={club} />}
       {tab === "leaderboard" && <ClubLeaderboard club={club} />}
       {tab === "dex" && <ClubDexTab club={club} />}
       {tab === "challenges" && <ClubChallenges club={club} />}

@@ -2,77 +2,128 @@
 
 import { Send } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import type { CheckIn, Club, Member, StoredCheckIn } from "@/types/domain";
-import { CanPhoto } from "@/components/ui/CanArt";
+import type { Club, Member, ReactionKind } from "@/types/domain";
 import { ChipRow } from "@/components/ui/Controls";
-import { useAppState } from "@/state/AppStateProvider";
+import { filterClubTimelineItems, type TimelineFilter } from "@/domain/timeline";
+import { flavorById } from "@/state/selectors";
+import {
+  useClubTimeline,
+  useClubTimelineActions,
+  type DisplayTimelineItem,
+} from "@/state/useClubTimeline";
 import { useUi } from "@/state/UiProvider";
-import { clubFeed, flavorById, memberById, type FeedItem } from "@/state/selectors";
+import { CanMediaImage } from "./CanMediaImage";
 import { CheckInCard } from "./CheckInCard";
 import { ChatBubble, SystemEvent } from "./FeedEvents";
 
-type Filter = "all" | "check_ins" | "media";
 const PAGE = 20;
 
-const FILTERS: readonly { readonly value: Filter; readonly label: string }[] = [
+const FILTERS: readonly { readonly value: TimelineFilter; readonly label: string }[] = [
   { value: "all", label: "All Activity" },
   { value: "check_ins", label: "Check-Ins Only" },
   { value: "media", label: "Media Gallery" },
 ];
 
-function MediaGallery({ items }: { readonly items: readonly FeedItem[] }) {
+type CheckInTimelineItem = Extract<DisplayTimelineItem, { readonly kind: "check_in" }>;
+
+function MediaGalleryTile({
+  item,
+  onOpen,
+}: {
+  readonly item: CheckInTimelineItem;
+  readonly onOpen: () => void;
+}) {
+  const flavor = flavorById(item.checkIn.flavorId);
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="press"
+      aria-label={`Open ${flavor?.name ?? "Check-In"}`}
+    >
+      <CanMediaImage
+        photoDataUrl={item.checkIn.photoDataUrl}
+        photoUrl={item.photoUrl}
+        scene={item.checkIn.scene}
+        flavor={flavor}
+        alt={flavor?.name ?? item.checkIn.requestedFlavorName ?? "Check-In"}
+        className="aspect-square w-full"
+        voided={item.checkIn.status === "voided"}
+      />
+    </button>
+  );
+}
+
+function MediaGallery({
+  items,
+  clubId,
+}: {
+  readonly items: readonly DisplayTimelineItem[];
+  readonly clubId: string;
+}) {
   const { openSheet } = useUi();
-  const photos = items.flatMap((i) => (i.kind === "check_in" ? [i.checkIn] : [])).toReversed();
+  const photos = items.flatMap((i) => (i.kind === "check_in" ? [i] : []));
+  if (photos.length === 0) {
+    return (
+      <p className="py-12 text-center text-sm text-ink-muted">
+        No Check-In photos shared in this Club yet.
+      </p>
+    );
+  }
   return (
     <div className="grid grid-cols-3 gap-1 overflow-hidden rounded-2xl">
-      {photos.slice(0, 60).map((c) => {
-        const flavor = flavorById(c.flavorId);
-        return (
-          <button
-            key={c.id}
-            type="button"
-            onClick={() => openSheet({ kind: "comments", checkInId: c.id })}
-            className="press"
-            aria-label={`Open ${flavor?.name ?? "Check-In"}`}
-          >
-            <CanPhoto
-              scene={c.scene}
-              color={flavor?.color ?? "#A3E635"}
-              accent={flavor?.accent ?? "#0A0B0E"}
-              className="aspect-square w-full"
-              voided={c.status === "voided"}
-            />
-          </button>
-        );
-      })}
+      {photos.slice(0, 60).map((item) => (
+        <MediaGalleryTile
+          key={item.id}
+          item={item}
+          onOpen={() => openSheet({ kind: "comments", checkInId: item.checkIn.id, clubId })}
+        />
+      ))}
     </div>
   );
 }
 
-function ChatInput({ club }: { readonly club: Club }) {
-  const { dispatch } = useAppState();
+function useChatComposer(onSend: (body: string) => Promise<string | null>) {
   const [body, setBody] = useState("");
-  const submit = (e: FormEvent) => {
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (body.trim() === "") return;
-    dispatch({ type: "send_chat", clubId: club.id, body });
-    setBody("");
+    if (body.trim() === "" || busy) return;
+    setBusy(true);
+    try {
+      const err = await onSend(body);
+      if (err === null) setBody("");
+    } finally {
+      setBusy(false);
+    }
   };
+  return { body, setBody, busy, submit };
+}
+
+function ChatInput({
+  clubName,
+  onSend,
+}: {
+  readonly clubName: string;
+  readonly onSend: (body: string) => Promise<string | null>;
+}) {
+  const composer = useChatComposer(onSend);
   return (
     <form
-      onSubmit={submit}
+      onSubmit={(e) => void composer.submit(e)}
       className="sticky bottom-[84px] z-10 mx-4 mt-4 flex items-center gap-2 rounded-2xl border border-hairline bg-graphite/95 p-1.5 shadow-2xl backdrop-blur"
     >
       <input
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-        placeholder={`Message ${club.name}...`}
+        value={composer.body}
+        onChange={(e) => composer.setBody(e.target.value)}
+        placeholder={`Message ${clubName}...`}
         aria-label="Chat message"
+        maxLength={500}
         className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:outline-none"
       />
       <button
         type="submit"
-        disabled={body.trim() === ""}
+        disabled={composer.busy || composer.body.trim() === ""}
         aria-label="Send"
         className="press rounded-xl bg-volt p-2.5 text-void disabled:opacity-30"
       >
@@ -82,95 +133,61 @@ function ChatInput({ club }: { readonly club: Club }) {
   );
 }
 
-function storedToCheckIn(s: StoredCheckIn): CheckIn {
-  return {
-    id: s.id,
-    memberId: s.memberId,
-    brand: s.brand,
-    flavorId: s.flavorId === "" ? null : s.flavorId,
-    requestedFlavorName: s.requestedFlavorName,
-    volumeMl: s.volumeMl,
-    rating: s.rating ?? 5,
-    priceCents: s.priceCents,
-    caption: s.caption,
-    consumedAt: s.consumedAt,
-    postedAt: s.postedAt,
-    ...(s.exifCapturedAt === null ? {} : { exifCapturedAt: s.exifCapturedAt }),
-    retroactive: s.retroactive,
-    unverified: s.unverified,
-    status: s.status,
-    scene: "gym",
-    reactions: { bolt: [], heart: [], siren: [] },
-    comments: [],
-    dispute: null,
-  };
+interface FeedRowCtx {
+  readonly club: Club;
+  readonly membersById: ReadonlyMap<string, Member>;
+  readonly nowIso: string;
+  readonly meId: string;
+  readonly onToggleReaction: (checkInId: string, kind: ReactionKind) => void;
 }
 
-function FeedRow({
-  item,
-  club,
-  liveMembersById,
-  liveNowIso,
-}: {
-  readonly item: FeedItem;
-  readonly club: Club;
-  readonly liveMembersById: ReadonlyMap<string, Member> | undefined;
-  readonly liveNowIso: string | undefined;
-}) {
-  const { state } = useAppState();
+function FeedRow({ item, ctx }: { readonly item: DisplayTimelineItem; readonly ctx: FeedRowCtx }) {
   if (item.kind === "check_in") {
     return (
       <CheckInCard
         checkIn={item.checkIn}
-        club={club}
-        authorOverride={liveMembersById?.get(item.checkIn.memberId)}
-        nowIsoOverride={liveNowIso}
+        club={ctx.club}
+        authorOverride={ctx.membersById.get(item.checkIn.memberId)}
+        nowIsoOverride={ctx.nowIso}
+        photoUrl={item.photoUrl}
+        onToggleReaction={(kind) => ctx.onToggleReaction(item.checkIn.id, kind)}
       />
     );
   }
   if (item.kind === "system") return <SystemEvent body={item.body} />;
   return (
     <ChatBubble
-      author={memberById(state, item.memberId)}
+      author={ctx.membersById.get(item.memberId)}
       body={item.body}
       postedAt={item.postedAt}
-      nowIso={state.nowIso}
+      nowIso={ctx.nowIso}
+      isMine={item.memberId === ctx.meId}
     />
   );
 }
 
-function TimelineList({
-  items,
-  club,
-  liveMembersById,
-  liveNowIso,
-  hasMore,
-  onMore,
-}: {
-  readonly items: readonly FeedItem[];
-  readonly club: Club;
-  readonly liveMembersById: ReadonlyMap<string, Member> | undefined;
-  readonly liveNowIso: string | undefined;
-  readonly hasMore: boolean;
-  readonly onMore: () => void;
-}) {
+function TimelineList(
+  input: FeedRowCtx & {
+    readonly items: readonly DisplayTimelineItem[];
+    readonly hasMore: boolean;
+    readonly onMore: () => void;
+  },
+) {
   return (
     <div className="flex flex-col gap-4">
-      {hasMore && (
-        <button type="button" className="btn-ghost self-center !py-2 text-xs" onClick={onMore}>
+      {input.hasMore && (
+        <button
+          type="button"
+          className="btn-ghost self-center !py-2 text-xs"
+          onClick={input.onMore}
+        >
           Show earlier activity
         </button>
       )}
-      {items.map((item) => (
-        <FeedRow
-          key={item.id}
-          item={item}
-          club={club}
-          liveMembersById={liveMembersById}
-          liveNowIso={liveNowIso}
-        />
+      {input.items.map((item) => (
+        <FeedRow key={item.id} item={item} ctx={input} />
       ))}
-      {items.length === 0 && (
+      {input.items.length === 0 && (
         <p className="py-12 text-center text-sm text-ink-muted">
           No activity yet. Post the first Check-In!
         </p>
@@ -179,45 +196,21 @@ function TimelineList({
   );
 }
 
-function buildTimelineFeed(
-  liveCheckIns: readonly StoredCheckIn[] | undefined,
-  state: ReturnType<typeof useAppState>["state"],
-  clubId: string,
-): readonly FeedItem[] {
-  if (liveCheckIns === undefined) return clubFeed(state, clubId);
-  return liveCheckIns
-    .map((s) => ({
-      kind: "check_in" as const,
-      id: s.id,
-      postedAt: s.postedAt,
-      checkIn: storedToCheckIn(s),
-    }))
-    .toSorted((a, b) => a.postedAt.localeCompare(b.postedAt));
-}
-
-function useTimelineModel(input: {
-  readonly clubId: string;
-  readonly liveCheckIns: readonly StoredCheckIn[] | undefined;
-  readonly liveMembers: readonly Member[] | undefined;
-}) {
-  const { state } = useAppState();
-  const [filter, setFilter] = useState<Filter>("all");
+function useTimelineTabController(clubId: string) {
+  const [filter, setFilter] = useState<TimelineFilter>("all");
   const [limit, setLimit] = useState(PAGE);
-  const [liveNowIso] = useState(() => new Date().toISOString());
   const endRef = useRef<HTMLDivElement>(null);
-  const liveMembersById = useMemo(
-    () =>
-      input.liveMembers === undefined
-        ? undefined
-        : new Map(input.liveMembers.map((m) => [m.id, m])),
-    [input.liveMembers],
+  const timeline = useClubTimeline(clubId);
+  const actions = useClubTimelineActions(clubId);
+  const membersById = useMemo(
+    () => new Map(timeline.members.map((m) => [m.id, m])),
+    [timeline.members],
   );
-  const feed = useMemo(
-    () => buildTimelineFeed(input.liveCheckIns, state, input.clubId),
-    [input.liveCheckIns, state, input.clubId],
+  const filtered = useMemo(
+    () => filterClubTimelineItems(timeline.items, filter),
+    [timeline.items, filter],
   );
-  const filtered = filter === "check_ins" ? feed.filter((i) => i.kind === "check_in") : feed;
-  const lastId = feed.at(-1)?.id;
+  const lastId = timeline.items.at(-1)?.id;
 
   useEffect(() => {
     if (filter !== "media") endRef.current?.scrollIntoView({ block: "end" });
@@ -229,44 +222,50 @@ function useTimelineModel(input: {
     limit,
     showMore: () => setLimit((l) => l + PAGE),
     endRef,
-    liveNowIso: input.liveCheckIns === undefined ? undefined : liveNowIso,
-    liveMembersById,
-    feed,
+    timeline,
+    actions,
+    membersById,
     filtered,
   };
 }
 
-export function TimelineTab({
-  club,
-  liveCheckIns,
-  liveMembers,
-}: {
-  readonly club: Club;
-  readonly liveCheckIns?: readonly StoredCheckIn[];
-  readonly liveMembers?: readonly Member[];
-}) {
-  const model = useTimelineModel({ clubId: club.id, liveCheckIns, liveMembers });
+export function TimelineTab({ club }: { readonly club: Club }) {
+  const ctrl = useTimelineTabController(club.id);
+  if (ctrl.timeline.mode === "loading") {
+    return <p className="px-4 pt-8 text-center text-sm text-ink-muted">Loading Club Timeline...</p>;
+  }
+  if (ctrl.timeline.mode === "error") {
+    return (
+      <p role="alert" className="px-4 pt-8 text-center text-sm text-status-dispute">
+        {ctrl.timeline.error ?? "Unable to load Club Timeline"}
+      </p>
+    );
+  }
   return (
     <div className="pt-3">
       <div className="px-4">
-        <ChipRow options={FILTERS} value={model.filter} onChange={model.setFilter} />
+        <ChipRow options={FILTERS} value={ctrl.filter} onChange={ctrl.setFilter} />
       </div>
       <div className="mt-4 px-4">
-        {model.filter === "media" ? (
-          <MediaGallery items={model.feed} />
+        {ctrl.filter === "media" ? (
+          <MediaGallery items={ctrl.filtered} clubId={club.id} />
         ) : (
           <TimelineList
-            items={model.filtered.slice(-model.limit)}
+            items={ctrl.filtered.slice(-ctrl.limit)}
             club={club}
-            liveMembersById={model.liveMembersById}
-            liveNowIso={model.liveNowIso}
-            hasMore={model.filtered.length > model.limit}
-            onMore={model.showMore}
+            membersById={ctrl.membersById}
+            nowIso={ctrl.timeline.nowIso}
+            meId={ctrl.timeline.meId}
+            hasMore={ctrl.filtered.length > ctrl.limit}
+            onMore={ctrl.showMore}
+            onToggleReaction={(checkInId, kind) =>
+              void ctrl.actions.toggleReaction(checkInId, kind)
+            }
           />
         )}
-        <div ref={model.endRef} />
+        <div ref={ctrl.endRef} />
       </div>
-      {model.filter !== "media" && liveCheckIns === undefined && <ChatInput club={club} />}
+      {ctrl.filter !== "media" && <ChatInput clubName={club.name} onSend={ctrl.actions.sendChat} />}
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   type AuthClientLike,
 } from "./auth-session-gateway";
 import { SupabaseMemberProfileRepository } from "./member-profile-repository";
+import { SupabasePhotoStorageGateway, type PhotoStorageClientLike } from "./photo-storage";
 
 function createFakeAuthClient(overrides: Partial<AuthClientLike["auth"]> = {}): AuthClientLike {
   return {
@@ -179,5 +180,41 @@ describe("SupabaseMemberProfileRepository", () => {
         signatureFlavorId: "ultra-zero",
       }),
     ).rejects.toBeInstanceOf(HandleConflictError);
+  });
+});
+
+describe("SupabasePhotoStorageGateway", () => {
+  it("returns empty map for empty paths, filters unsafe signed URLs, and surfaces storage errors", async () => {
+    const client: PhotoStorageClientLike = {
+      storage: {
+        from: () => ({
+          upload: async () => ({ error: null }),
+          createSignedUrls: async () => ({
+            data: [
+              { path: "u-1/ci-1.jpg", signedUrl: "https://cdn.example.com/signed-1.jpg" },
+              { path: "u-1/bad.jpg", signedUrl: "javascript:alert(1)" },
+            ],
+            error: null,
+          }),
+        }),
+      },
+    };
+    const gateway = new SupabasePhotoStorageGateway(client);
+    expect(await gateway.createSignedPhotoUrls([])).toEqual(new Map());
+    const urls = await gateway.createSignedPhotoUrls(["u-1/ci-1.jpg", "u-1/bad.jpg"]);
+    expect(urls.get("u-1/ci-1.jpg")).toBe("https://cdn.example.com/signed-1.jpg");
+    expect(urls.has("u-1/bad.jpg")).toBe(false);
+
+    const errGateway = new SupabasePhotoStorageGateway({
+      storage: {
+        from: () => ({
+          upload: async () => ({ error: { message: "upload failed" } }),
+          createSignedUrls: async () => ({ data: null, error: { message: "bucket offline" } }),
+        }),
+      },
+    });
+    await expect(errGateway.createSignedPhotoUrls(["u-1/ci-1.jpg"])).rejects.toThrow(
+      "Failed to sign Check-In photos: bucket offline",
+    );
   });
 });

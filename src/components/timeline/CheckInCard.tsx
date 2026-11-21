@@ -1,47 +1,38 @@
 "use client";
 
-import type { CheckIn, Club, Flavor, Member } from "@/types/domain";
+import type { CheckIn, Club, Flavor, Member, ReactionKind } from "@/types/domain";
 import { Avatar } from "@/components/ui/Avatar";
 import { BadgeChip } from "@/components/ui/BadgeChip";
-import { CanPhoto } from "@/components/ui/CanArt";
 import { StarRating } from "@/components/ui/Controls";
 import { FlavorPill } from "@/components/ui/FlavorPill";
 import { formatPrice } from "@/domain/check-in";
-import { isSafeRasterImageDataUrl } from "@/domain/image-fingerprint";
-import { formatRelative, hoursBetween } from "@/domain/time";
+import { checkInContextualBadges } from "@/domain/timeline";
+import { formatRelative } from "@/domain/time";
 import { useAppState } from "@/state/AppStateProvider";
 import { flavorById, memberById } from "@/state/selectors";
+import { CanMediaImage } from "./CanMediaImage";
 import { DisputeCard } from "./DisputeCard";
 import { ReactionBar } from "./ReactionBar";
 
-const PENDING_COLOR = "#A3E635";
-
-function hasAnyBadge(checkIn: CheckIn): boolean {
-  return (
-    checkIn.retroactive ||
-    checkIn.brand !== "monster" ||
-    checkIn.unverified ||
-    checkIn.status !== "verified" ||
-    checkIn.dispute?.status === "open"
-  );
-}
-
 function CheckInBadges({ checkIn }: { readonly checkIn: CheckIn }) {
-  const retroHours = Math.round(hoursBetween(checkIn.consumedAt, checkIn.postedAt));
-  const retroLabel =
-    checkIn.exifCapturedAt !== undefined && retroHours < 1
-      ? "Retroactive • EXIF"
-      : `Retroactive • ${retroHours}h ago`;
+  const badges = checkInContextualBadges({
+    brand: checkIn.brand,
+    consumedAt: checkIn.consumedAt,
+    postedAt: checkIn.postedAt,
+    exifCapturedAt: checkIn.exifCapturedAt,
+    retroactive: checkIn.retroactive,
+    unverified: checkIn.unverified,
+    status: checkIn.status,
+    hasOpenDispute: checkIn.dispute?.status === "open",
+  });
+  if (badges.length === 0) return null;
   return (
     <div className="flex flex-wrap gap-1.5">
-      {checkIn.retroactive && <BadgeChip kind="retro">{retroLabel}</BadgeChip>}
-      {checkIn.brand !== "monster" && (
-        <BadgeChip kind="offbrand">Off-Brand / Traitor Can</BadgeChip>
-      )}
-      {checkIn.status === "pending_flavor" && <BadgeChip kind="pending">Pending Flavor</BadgeChip>}
-      {checkIn.unverified && <BadgeChip kind="unverified">⚠️ Unverified Can</BadgeChip>}
-      {checkIn.dispute?.status === "open" && <BadgeChip kind="disputed">BS Disputed</BadgeChip>}
-      {checkIn.status === "voided" && <BadgeChip kind="voided">Voided</BadgeChip>}
+      {badges.map((badge) => (
+        <BadgeChip key={`${badge.kind}:${badge.label}`} kind={badge.kind}>
+          {badge.label}
+        </BadgeChip>
+      ))}
     </div>
   );
 }
@@ -85,46 +76,27 @@ function heroAltText(checkIn: CheckIn, flavor: Flavor | undefined): string {
   return flavor?.name ?? checkIn.requestedFlavorName ?? "Can Check-In";
 }
 
-function CheckInHeroImage({
-  checkIn,
-  flavor,
-}: {
-  readonly checkIn: CheckIn;
-  readonly flavor: Flavor | undefined;
-}) {
-  const photoUrl = checkIn.photoDataUrl;
-  if (isSafeRasterImageDataUrl(photoUrl)) {
-    const voidCls = checkIn.status === "voided" ? "opacity-60 grayscale" : "";
-    return (
-      <img
-        src={photoUrl}
-        alt={heroAltText(checkIn, flavor)}
-        className={`aspect-[4/3] w-full object-cover ${voidCls}`}
-      />
-    );
-  }
-  return (
-    <CanPhoto
-      scene={checkIn.scene}
-      color={flavor?.color ?? PENDING_COLOR}
-      accent={flavor?.accent ?? "#0A0B0E"}
-      className="aspect-[4/3] w-full"
-      voided={checkIn.status === "voided"}
-    />
-  );
-}
-
 function CheckInPhotoFrame({
   checkIn,
   flavor,
+  photoUrl,
 }: {
   readonly checkIn: CheckIn;
   readonly flavor: Flavor | undefined;
+  readonly photoUrl?: string | null | undefined;
 }) {
   const price = formatPrice(checkIn.priceCents);
   return (
     <div className="relative">
-      <CheckInHeroImage checkIn={checkIn} flavor={flavor} />
+      <CanMediaImage
+        photoDataUrl={checkIn.photoDataUrl}
+        photoUrl={photoUrl}
+        scene={checkIn.scene}
+        flavor={flavor}
+        alt={heroAltText(checkIn, flavor)}
+        className="aspect-[4/3] w-full"
+        voided={checkIn.status === "voided"}
+      />
       <div className="absolute inset-x-3 bottom-3 flex items-end justify-between gap-2">
         {flavor !== undefined ? (
           <FlavorPill flavor={flavor} volumeMl={checkIn.volumeMl} />
@@ -143,19 +115,20 @@ function CheckInPhotoFrame({
   );
 }
 
-export function CheckInCard({
-  checkIn,
-  club,
-  authorOverride,
-  nowIsoOverride,
-}: {
+export interface CheckInCardProps {
   readonly checkIn: CheckIn;
   readonly club: Club | null;
   readonly authorOverride?: Member | undefined;
   readonly nowIsoOverride?: string | undefined;
-}) {
+  readonly photoUrl?: string | null | undefined;
+  readonly onToggleReaction?: ((kind: ReactionKind) => void) | undefined;
+  readonly onOpenComments?: (() => void) | undefined;
+}
+
+export function CheckInCard(props: CheckInCardProps) {
   const { state } = useAppState();
-  const author = authorOverride ?? memberById(state, checkIn.memberId);
+  const { checkIn, club } = props;
+  const author = props.authorOverride ?? memberById(state, checkIn.memberId);
   const flavor = flavorById(checkIn.flavorId);
   const flair = author === undefined ? undefined : flavorById(author.signatureFlavorId);
   return (
@@ -166,15 +139,20 @@ export function CheckInCard({
         author={author}
         flair={flair}
         postedAt={checkIn.postedAt}
-        nowIso={nowIsoOverride ?? state.nowIso}
+        nowIso={props.nowIsoOverride ?? state.nowIso}
         rating={checkIn.rating}
       />
-      <CheckInPhotoFrame checkIn={checkIn} flavor={flavor} />
+      <CheckInPhotoFrame checkIn={checkIn} flavor={flavor} photoUrl={props.photoUrl} />
       <div className="flex flex-col gap-3 p-3">
-        {hasAnyBadge(checkIn) && <CheckInBadges checkIn={checkIn} />}
+        <CheckInBadges checkIn={checkIn} />
         {checkIn.caption !== "" && <p className="text-sm text-ink">{checkIn.caption}</p>}
         {checkIn.dispute !== null && <DisputeCard checkIn={checkIn} club={club} />}
-        <ReactionBar checkIn={checkIn} />
+        <ReactionBar
+          checkIn={checkIn}
+          clubId={club?.id ?? null}
+          onToggleReaction={props.onToggleReaction}
+          onOpenComments={props.onOpenComments}
+        />
       </div>
     </article>
   );

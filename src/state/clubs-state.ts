@@ -21,6 +21,14 @@ export function activeMemberId(input: {
   return input.authStatus === "authenticated" && input.userId !== null ? input.userId : "";
 }
 
+export function activeMemberIdOrDemo(input: {
+  readonly configured: boolean;
+  readonly authStatus: AuthStatus;
+  readonly userId: string | null;
+}): string {
+  return activeMemberId(input) || ME_ID;
+}
+
 function checkInToStored(c: AppState["checkIns"][number]): StoredCheckIn {
   return {
     id: c.id,

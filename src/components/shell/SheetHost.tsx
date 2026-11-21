@@ -30,7 +30,9 @@ const RENDERERS: SheetRendererMap = {
   install: (_, onClose) => <InstallGuideSheet onClose={onClose} />,
   profile: (_, onClose) => <ProfileSheet onClose={onClose} />,
   wrapped: (_, onClose) => <WrappedSheet onClose={onClose} />,
-  comments: (s, onClose) => <CommentsSheet checkInId={s.checkInId} onClose={onClose} />,
+  comments: (s, onClose) => (
+    <CommentsSheet checkInId={s.checkInId} clubId={s.clubId ?? null} onClose={onClose} />
+  ),
   dispute: (s, onClose) => <DisputeSheet checkInId={s.checkInId} onClose={onClose} />,
   challenge: (s, onClose) => <ChallengeDetailSheet challengeId={s.challengeId} onClose={onClose} />,
   create_challenge: (s, onClose) => <CreateChallengeSheet clubId={s.clubId} onClose={onClose} />,

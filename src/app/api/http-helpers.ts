@@ -53,6 +53,35 @@ export async function parseRequestJson(
   }
 }
 
+export function serviceUnavailableError(message: string): Response {
+  return jsonError({ status: 503, code: "SERVICE_UNAVAILABLE", message });
+}
+
+export async function parseServiceJson<S>(
+  request: Request,
+  service: S | null,
+  unavailableMessage: string,
+): Promise<
+  | { readonly ok: true; readonly service: S; readonly data: unknown }
+  | { readonly ok: false; readonly response: Response }
+> {
+  if (service === null) {
+    return { ok: false, response: serviceUnavailableError(unavailableMessage) };
+  }
+  const parsed = await parseRequestJson(request);
+  if (!parsed.ok) {
+    return {
+      ok: false,
+      response: jsonError({
+        status: 400,
+        code: "INVALID_JSON",
+        message: "Request body must be valid JSON",
+      }),
+    };
+  }
+  return { ok: true, service, data: parsed.data };
+}
+
 /** Maps domain/application errors to sanitized HTTP JSON responses. */
 export function mapDomainError(error: unknown, fallbackMessage: string): Response {
   if (error instanceof UnauthorizedError) {
