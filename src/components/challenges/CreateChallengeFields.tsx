@@ -199,7 +199,7 @@ export function ChallengeFormFields({
           <FieldLabel>Daily Point Cap</FieldLabel>
           <p className="text-xs text-ink-muted">Max cans per day that score volume points.</p>
         </div>
-        <Stepper value={form.cap} onChange={(cap) => onUpdate({ cap })} min={1} max={5} />
+        <Stepper value={form.cap} onChange={(cap) => onUpdate({ cap })} min={1} max={10} />
       </div>
     </>
   );

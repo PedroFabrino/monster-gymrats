@@ -2,10 +2,12 @@
 
 import { Plus } from "lucide-react";
 import { useState } from "react";
-import type { ChallengeScope } from "@/types/domain";
+import type { Challenge, ChallengeScope } from "@/types/domain";
 import { TopBar } from "@/components/shell/TopBar";
-import { ME_ID } from "@/data/mock-data";
-import { useAppState } from "@/state/AppStateProvider";
+import { useAuth } from "@/state/AuthProvider";
+import { activeMemberIdOrDemo } from "@/state/clubs-state";
+import { useChallengesList } from "@/state/useChallenges";
+import { useClubsList } from "@/state/useClubs";
 import { useUi } from "@/state/UiProvider";
 import { ChallengeCard } from "./ChallengeCard";
 
@@ -48,19 +50,76 @@ function ChallengeTabBar({
   );
 }
 
-export function ChallengesHub() {
-  const { state } = useAppState();
-  const { openSheet } = useUi();
-  const [tab, setTab] = useState<ChallengeScope>("club");
-  const myClubIds = new Set(
-    state.clubs.filter((c) => c.memberIds.includes(ME_ID)).map((c) => c.id),
+function ChallengesListBody({
+  challenges,
+  clubNames,
+  loading,
+  error,
+}: {
+  readonly challenges: readonly Challenge[];
+  readonly clubNames: ReadonlyMap<string, string>;
+  readonly loading: boolean;
+  readonly error: string | null;
+}) {
+  if (error !== null) {
+    return (
+      <p role="alert" className="text-center text-xs text-status-dispute">
+        {error}
+      </p>
+    );
+  }
+  if (loading)
+    return <p className="py-10 text-center text-sm text-ink-muted">Loading Challenges...</p>;
+  if (challenges.length === 0) {
+    return (
+      <p className="py-10 text-center text-sm text-ink-muted">No Challenges here yet. Start one!</p>
+    );
+  }
+  return (
+    <>
+      {challenges.map((c) => (
+        <ChallengeCard
+          key={c.id}
+          challenge={c}
+          clubName={c.clubId === null ? undefined : clubNames.get(c.clubId)}
+        />
+      ))}
+    </>
   );
-  const list = state.challenges
+}
+
+function useChallengesHubModel(tab: ChallengeScope) {
+  const auth = useAuth();
+  const challengesState = useChallengesList();
+  const clubsState = useClubsList();
+  const meId = activeMemberIdOrDemo({
+    configured: auth.configured,
+    authStatus: auth.status,
+    userId: auth.user?.id ?? null,
+  });
+  const clubs = clubsState.mode === "ready" ? clubsState.data : [];
+  const clubNames = new Map(clubs.map((c) => [c.id, c.name]));
+  const myClubIds = new Set(clubs.filter((c) => c.memberIds.includes(meId)).map((c) => c.id));
+  const raw = challengesState.mode === "ready" ? challengesState.data : [];
+  const challenges = raw
     .filter(
       (c) =>
         c.scope === tab && (tab === "community" || (c.clubId !== null && myClubIds.has(c.clubId))),
     )
     .toSorted((a, b) => Number(b.joined) - Number(a.joined) || a.endsAt.localeCompare(b.endsAt));
+  return {
+    challenges,
+    clubNames,
+    loading:
+      challengesState.mode === "loading" || (tab === "club" && clubsState.mode === "loading"),
+    error: challengesState.mode === "error" ? challengesState.message : null,
+  };
+}
+
+export function ChallengesHub() {
+  const { openSheet } = useUi();
+  const [tab, setTab] = useState<ChallengeScope>("club");
+  const model = useChallengesHubModel(tab);
 
   return (
     <>
@@ -77,14 +136,7 @@ export function ChallengesHub() {
             ? "Private competitions inside your Clubs."
             : "Open to every Monster Rat. Climb the global board."}
         </p>
-        {list.map((c) => (
-          <ChallengeCard key={c.id} challenge={c} />
-        ))}
-        {list.length === 0 && (
-          <p className="py-10 text-center text-sm text-ink-muted">
-            No Challenges here yet. Start one!
-          </p>
-        )}
+        <ChallengesListBody {...model} />
       </div>
     </>
   );

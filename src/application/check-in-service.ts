@@ -4,7 +4,6 @@ import {
   type CreateCheckInInput,
   type ParsedCreateCheckInInput,
 } from "@/domain/check-in";
-import { isPhotoMandatory } from "@/domain/club";
 import { extractExifCapturedAt } from "@/domain/exif";
 import {
   computeSha256Hex,
@@ -20,6 +19,11 @@ import type {
   StoredCheckIn,
 } from "@/types/domain";
 import {
+  assertEligibleChallenges,
+  assertJoinedClubs,
+  fanOutGroupShares,
+} from "./check-in-share-targets";
+import {
   collectFieldErrors,
   DuplicatePhotoError,
   NotFoundError,
@@ -30,6 +34,7 @@ import {
 import type {
   AuthSessionGateway,
   CatalogRepository,
+  ChallengeRepository,
   CheckInRepository,
   Clock,
   ClubRepository,
@@ -43,6 +48,7 @@ export interface CheckInServiceDeps {
   readonly catalog: CatalogRepository;
   readonly checkIns: CheckInRepository;
   readonly clubs?: ClubRepository;
+  readonly challenges?: ChallengeRepository;
   readonly photoStorage?: PhotoStorageGateway;
   readonly clock: Clock;
   readonly ids: IdGenerator;
@@ -58,6 +64,7 @@ interface PersistValidatedCheckInInput {
   readonly userId: string;
   readonly data: ParsedCreateCheckInInput;
   readonly clubIds: readonly string[];
+  readonly challengeIds: readonly string[];
   readonly decoded: {
     readonly sha256: string;
     readonly mimeType: ImageMimeType;
@@ -110,28 +117,6 @@ function validateTiming(input: {
   throw new ValidationError(message, { consumedAt: [message] });
 }
 
-async function assertJoinedClubs(input: {
-  readonly clubs: ClubRepository | undefined;
-  readonly clubIds: readonly string[];
-  readonly userId: string;
-  readonly unverified: boolean;
-}): Promise<void> {
-  if (input.clubIds.length === 0 || input.clubs === undefined) return;
-  const repo = input.clubs;
-  const found = await Promise.all(input.clubIds.map((id) => repo.findById(id)));
-  for (const club of found) {
-    if (club === null) throw new NotFoundError("Target Club was not found");
-    if (!club.memberIds.includes(input.userId)) {
-      throw new UnauthorizedError("Cannot share Check-In to a Club you have not joined");
-    }
-    if (input.unverified && isPhotoMandatory(club)) {
-      throw new ValidationError("Club requires a verified can photo", {
-        clubIds: ["Selected Club requires a verified can photo"],
-      });
-    }
-  }
-}
-
 /** Coordinates Check-In validation, EXIF/retroactive enforcement, duplicate blocking, and fan-out. */
 export class CheckInService {
   public constructor(private readonly deps: CheckInServiceDeps) {}
@@ -148,6 +133,7 @@ export class CheckInService {
 
     const data = parseCreateCheckIn(rawInput);
     const clubIds = [...new Set(data.clubIds)];
+    const challengeIds = [...new Set(data.challengeIds)];
     const unverified = data.overrideUnverified && !data.visionDetectedCan;
     await assertJoinedClubs({ clubs: this.deps.clubs, clubIds, userId: user.id, unverified });
 
@@ -169,6 +155,7 @@ export class CheckInService {
       userId: user.id,
       data,
       clubIds,
+      challengeIds,
       decoded,
       normalizedPhash,
       exifCapturedAt,
@@ -188,34 +175,19 @@ export class CheckInService {
     return this.deps.photoStorage.uploadCheckInPhoto(input);
   }
 
-  private async fanOutClubShares(
-    checkInId: string,
-    clubIds: readonly string[],
-    userId: string,
-  ): Promise<readonly GroupShare[]> {
-    if (clubIds.length === 0) return [];
-    const pending: readonly GroupShare[] = clubIds.map((targetId) => ({
-      checkInId,
-      targetType: "club",
-      targetId,
-    }));
-    if (this.deps.clubs === undefined) return pending;
-    return this.deps.clubs.createGroupShares(pending, userId);
-  }
-
-  private async persistValidatedCheckIn(
-    opts: PersistValidatedCheckInInput,
-  ): Promise<CreateCheckInResult> {
-    const checkInId = this.deps.ids.nextId();
-    const resolved = await this.resolveFlavorAndRequest(opts.userId, opts.data);
-    const photoPath = await this.uploadPhoto({
-      memberId: opts.userId,
-      checkInId,
-      mimeType: opts.decoded.mimeType,
-      bytes: opts.decoded.bytes,
-    });
-    const saved = await this.deps.checkIns.createCheckIn({
-      id: checkInId,
+  private buildStoredRecord(input: {
+    readonly id: string;
+    readonly opts: PersistValidatedCheckInInput;
+    readonly resolved: {
+      readonly brand: BrandId;
+      readonly flavor: Flavor;
+      readonly provisional: boolean;
+    };
+    readonly photoPath: string | null;
+  }): StoredCheckIn {
+    const { opts, resolved } = input;
+    return {
+      id: input.id,
       memberId: opts.userId,
       brand: resolved.brand,
       flavorId: resolved.flavor.id,
@@ -224,7 +196,7 @@ export class CheckInService {
       rating: opts.data.rating,
       priceCents: opts.data.priceCents,
       caption: opts.data.caption,
-      photoPath,
+      photoPath: input.photoPath,
       photoSha256: opts.decoded.sha256,
       photoPhash: opts.normalizedPhash,
       exifCapturedAt: opts.exifCapturedAt,
@@ -234,8 +206,45 @@ export class CheckInService {
       unverified: opts.data.overrideUnverified && !opts.data.visionDetectedCan,
       offBrand: resolved.brand !== "monster",
       status: resolved.provisional ? "pending_flavor" : "verified",
+    };
+  }
+
+  private async persistValidatedCheckIn(
+    opts: PersistValidatedCheckInInput,
+  ): Promise<CreateCheckInResult> {
+    const checkInId = this.deps.ids.nextId();
+    const existing =
+      opts.data.flavorId === null ? null : await this.resolveExistingFlavor(opts.data.flavorId);
+    if (existing === null && opts.data.flavorRequest === null) {
+      throw new ValidationError("Select a Flavor or submit a Flavor Request", {
+        flavorId: ["Required"],
+      });
+    }
+    await assertEligibleChallenges({
+      challenges: this.deps.challenges,
+      clubs: this.deps.clubs,
+      challengeIds: opts.challengeIds,
+      userId: opts.userId,
+      brand: existing?.brand ?? opts.data.brand,
+      consumedAt: opts.consumedAt,
     });
-    const shares = await this.fanOutClubShares(saved.id, opts.clubIds, opts.userId);
+    const resolved = existing ?? (await this.createProvisionalFlavorEntry(opts.userId, opts.data));
+    const photoPath = await this.uploadPhoto({
+      memberId: opts.userId,
+      checkInId,
+      mimeType: opts.decoded.mimeType,
+      bytes: opts.decoded.bytes,
+    });
+    const saved = await this.deps.checkIns.createCheckIn(
+      this.buildStoredRecord({ id: checkInId, opts, resolved, photoPath }),
+    );
+    const shares = await fanOutGroupShares({
+      clubs: this.deps.clubs,
+      checkInId: saved.id,
+      clubIds: opts.clubIds,
+      challengeIds: opts.challengeIds,
+      userId: opts.userId,
+    });
     return { checkIn: saved, flavorRequest: resolved.request, shares };
   }
 
@@ -252,7 +261,7 @@ export class CheckInService {
     };
   }
 
-  private async resolveFlavorAndRequest(
+  private async createProvisionalFlavorEntry(
     memberId: string,
     data: CreateCheckInInput,
   ): Promise<{
@@ -261,7 +270,6 @@ export class CheckInService {
     readonly provisional: boolean;
     readonly request: CatalogFlavorRequest | null;
   }> {
-    if (data.flavorId !== null) return this.resolveExistingFlavor(data.flavorId);
     if (data.flavorRequest === null) {
       throw new ValidationError("Select a Flavor or submit a Flavor Request", {
         flavorId: ["Required"],

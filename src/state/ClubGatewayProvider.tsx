@@ -1,59 +1,92 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import type { BrowserClubGateway, BrowserClubTimelineGateway } from "@/application/ports";
+import type {
+  BrowserChallengeGateway,
+  BrowserClubGateway,
+  BrowserClubTimelineGateway,
+} from "@/application/ports";
+import { createBrowserChallengeGateway } from "@/infrastructure/challenge-client-gateway";
 import { createBrowserClubGateway } from "@/infrastructure/club-client-gateway";
 import { createBrowserClubTimelineGateway } from "@/infrastructure/club-timeline-client-gateway";
 
 interface ClubGatewayContextValue {
   readonly gateway: BrowserClubGateway;
   readonly timelineGateway: BrowserClubTimelineGateway;
+  readonly challengeGateway: BrowserChallengeGateway;
   readonly revision: number;
   readonly timelineRevision: number;
+  readonly challengeRevision: number;
   readonly invalidateClubs: () => void;
   readonly invalidateTimeline: () => void;
+  readonly invalidateChallenges: () => void;
 }
 
 const ClubGatewayContext = createContext<ClubGatewayContextValue | null>(null);
 
-/** Provides browser Club and Club Timeline API/Realtime operations inside client trees. */
-export function ClubGatewayProvider({
-  children,
-  gateway,
-  timelineGateway,
-}: {
+function useRevisionCounter() {
+  const [revision, setRevision] = useState(0);
+  const bump = useCallback(() => setRevision((r) => r + 1), []);
+  return [revision, bump] as const;
+}
+
+function useActiveGateways(input: {
+  readonly gateway?: BrowserClubGateway;
+  readonly timelineGateway?: BrowserClubTimelineGateway;
+  readonly challengeGateway?: BrowserChallengeGateway;
+}) {
+  const gateway = useMemo(() => input.gateway ?? createBrowserClubGateway(), [input.gateway]);
+  const timelineGateway = useMemo(
+    () => input.timelineGateway ?? createBrowserClubTimelineGateway(),
+    [input.timelineGateway],
+  );
+  const challengeGateway = useMemo(
+    () => input.challengeGateway ?? createBrowserChallengeGateway(),
+    [input.challengeGateway],
+  );
+  return { gateway, timelineGateway, challengeGateway };
+}
+
+function useClubGatewayContextValue(input: {
+  readonly gateway?: BrowserClubGateway;
+  readonly timelineGateway?: BrowserClubTimelineGateway;
+  readonly challengeGateway?: BrowserChallengeGateway;
+}): ClubGatewayContextValue {
+  const gw = useActiveGateways(input);
+  const [revision, invalidateClubs] = useRevisionCounter();
+  const [timelineRevision, invalidateTimeline] = useRevisionCounter();
+  const [challengeRevision, invalidateChallenges] = useRevisionCounter();
+  return useMemo(
+    () => ({
+      ...gw,
+      revision,
+      timelineRevision,
+      challengeRevision,
+      invalidateClubs,
+      invalidateTimeline,
+      invalidateChallenges,
+    }),
+    [
+      gw,
+      revision,
+      timelineRevision,
+      challengeRevision,
+      invalidateClubs,
+      invalidateTimeline,
+      invalidateChallenges,
+    ],
+  );
+}
+
+/** Provides browser Club, Club Timeline, and Challenge API operations inside client trees. */
+export function ClubGatewayProvider(props: {
   readonly children: ReactNode;
   readonly gateway?: BrowserClubGateway;
   readonly timelineGateway?: BrowserClubTimelineGateway;
+  readonly challengeGateway?: BrowserChallengeGateway;
 }) {
-  const activeGateway = useMemo(() => gateway ?? createBrowserClubGateway(), [gateway]);
-  const activeTimelineGateway = useMemo(
-    () => timelineGateway ?? createBrowserClubTimelineGateway(),
-    [timelineGateway],
-  );
-  const [revision, setRevision] = useState(0);
-  const [timelineRevision, setTimelineRevision] = useState(0);
-  const invalidateClubs = useCallback(() => setRevision((r) => r + 1), []);
-  const invalidateTimeline = useCallback(() => setTimelineRevision((r) => r + 1), []);
-  const value = useMemo(
-    () => ({
-      gateway: activeGateway,
-      timelineGateway: activeTimelineGateway,
-      revision,
-      timelineRevision,
-      invalidateClubs,
-      invalidateTimeline,
-    }),
-    [
-      activeGateway,
-      activeTimelineGateway,
-      revision,
-      timelineRevision,
-      invalidateClubs,
-      invalidateTimeline,
-    ],
-  );
-  return <ClubGatewayContext.Provider value={value}>{children}</ClubGatewayContext.Provider>;
+  const value = useClubGatewayContextValue(props);
+  return <ClubGatewayContext.Provider value={value}>{props.children}</ClubGatewayContext.Provider>;
 }
 
 function useClubGatewayContext(): ClubGatewayContextValue {
@@ -90,5 +123,22 @@ export function useClubTimelineInvalidation(): {
   return {
     timelineRevision: ctx.timelineRevision,
     invalidateTimeline: ctx.invalidateTimeline,
+  };
+}
+
+/** Reads the BrowserChallengeGateway inside ClubGatewayProvider. */
+export function useChallengeGateway(): BrowserChallengeGateway {
+  return useClubGatewayContext().challengeGateway;
+}
+
+/** Reads Challenge invalidation revision and trigger inside ClubGatewayProvider. */
+export function useChallengeInvalidation(): {
+  readonly challengeRevision: number;
+  readonly invalidateChallenges: () => void;
+} {
+  const ctx = useClubGatewayContext();
+  return {
+    challengeRevision: ctx.challengeRevision,
+    invalidateChallenges: ctx.invalidateChallenges,
   };
 }

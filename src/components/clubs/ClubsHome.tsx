@@ -4,16 +4,21 @@ import { ArrowRight, Globe2, KeyRound, Mail, Plus } from "lucide-react";
 import Link from "next/link";
 import { TopBar } from "@/components/shell/TopBar";
 import { daysUntil } from "@/domain/time";
-import { useAppState } from "@/state/AppStateProvider";
 import { useAuth } from "@/state/AuthProvider";
+import { useNowIso } from "@/state/hooks";
 import { useUi } from "@/state/UiProvider";
+import { useChallengesList } from "@/state/useChallenges";
 import { useClubsList } from "@/state/useClubs";
 import { ClubCard } from "./ClubCard";
 
 function CommunityBanner() {
-  const { state } = useAppState();
+  const nowIso = useNowIso();
   const { openSheet } = useUi();
-  const featured = state.challenges.find((c) => c.id === "g-dex-2026");
+  const challengesState = useChallengesList();
+  const challenges = challengesState.mode === "ready" ? challengesState.data : [];
+  const featured =
+    challenges.find((c) => c.id === "g-dex-2026") ??
+    challenges.find((c) => c.scope === "community");
   if (featured === undefined) return null;
   return (
     <button
@@ -30,7 +35,7 @@ function CommunityBanner() {
       </h2>
       <p className="metric mt-2 text-xs text-ink-muted">
         {featured.playerCount.toLocaleString("en-US")} players • Ends in{" "}
-        {daysUntil(state.nowIso, featured.endsAt)}d
+        {daysUntil(nowIso, featured.endsAt)}d
       </p>
       <span className="mt-3 inline-flex items-center gap-1 rounded-lg bg-volt px-3 py-1.5 font-display text-sm font-bold uppercase text-void">
         View standings <ArrowRight className="h-4 w-4" />
@@ -100,7 +105,7 @@ export function ClubsHome() {
       <TopBar />
       <div className="flex flex-col gap-4 px-4 pt-4">
         <ClubActions />
-        {!auth.configured && <CommunityBanner />}
+        <CommunityBanner />
         <ClubsListBody />
         {!auth.configured && (
           <Link

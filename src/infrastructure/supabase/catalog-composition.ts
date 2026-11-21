@@ -6,6 +6,8 @@ import { OpenAiVisionGateway } from "@/infrastructure/vision/openai-vision-gatew
 import { SupabaseAuthSessionGateway } from "./auth-session-gateway";
 import { createSupabaseCatalogTableStore, SupabaseCatalogRepository } from "./catalog-repository";
 import { createSupabaseCheckInTableStore, SupabaseCheckInRepository } from "./check-in-repository";
+import { SupabaseChallengeRepository } from "./challenge-repository";
+import { createSupabaseChallengeTableStore } from "./challenge-store";
 import { SupabaseClubRepository } from "./club-repository";
 import { createSupabaseClubTableStore } from "./club-store";
 import { EmptyCheckInRepository, SeededCatalogRepository } from "./in-memory-catalog";
@@ -78,6 +80,7 @@ export async function createCheckInServiceFromRequest(): Promise<CheckInService 
     catalog: new SupabaseCatalogRepository(createSupabaseCatalogTableStore(client)),
     checkIns: new SupabaseCheckInRepository(createSupabaseCheckInTableStore(client)),
     clubs: new SupabaseClubRepository(createSupabaseClubTableStore(client)),
+    challenges: new SupabaseChallengeRepository(createSupabaseChallengeTableStore(client)),
     photoStorage: new SupabasePhotoStorageGateway(client),
     clock: SYSTEM_CLOCK,
     ids: CRYPTO_IDS,

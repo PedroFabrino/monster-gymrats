@@ -1,5 +1,9 @@
-import type { Challenge, CheckIn, RivalEntry, ScoringMode } from "@/types/domain";
-import { isEligibleForChallenge } from "./eligibility";
+import type { Challenge, RivalEntry, ScoringMode } from "@/types/domain";
+import {
+  dedupeEligibleCheckIns,
+  type EligibilityChallenge,
+  type EligibilityCheckIn,
+} from "./eligibility";
 import { dayKey } from "./time";
 
 export interface MemberScore {
@@ -8,6 +12,14 @@ export interface MemberScore {
   readonly cans: number;
   readonly cappedOut: number;
 }
+
+export type ScoringChallenge = EligibilityChallenge & Pick<Challenge, "scoring" | "dailyPointCap">;
+
+export type ScoringTarget =
+  string | { readonly memberId: string; readonly timeZone?: string | undefined };
+
+export type StandingsParticipant =
+  string | { readonly id: string; readonly timezone?: string | undefined };
 
 export const SCORING_LABEL: Readonly<Record<ScoringMode, string>> = {
   total_cans: "Total Cans",
@@ -25,14 +37,32 @@ export const SCORING_HINT: Readonly<Record<ScoringMode, string>> = {
 
 const NEW_FLAVOR_BONUS = 2;
 
-function pointsFor(mode: ScoringMode, cap: number, sorted: readonly CheckIn[]): number {
+function sortedEligibleForMember(
+  checkIns: readonly EligibilityCheckIn[],
+  challenge: EligibilityChallenge,
+  memberId: string,
+): readonly EligibilityCheckIn[] {
+  return dedupeEligibleCheckIns(checkIns, challenge, memberId).toSorted(
+    (a, b) =>
+      Date.parse(a.consumedAt) - Date.parse(b.consumedAt) ||
+      a.consumedAt.localeCompare(b.consumedAt) ||
+      a.id.localeCompare(b.id),
+  );
+}
+
+function pointsFor(
+  sorted: readonly EligibilityCheckIn[],
+  options: { readonly mode: ScoringMode; readonly cap: number; readonly timeZone: string },
+): number {
+  const { mode, cap, timeZone } = options;
   if (mode === "flavor_dex") return new Set(sorted.map((c) => c.flavorId ?? c.id)).size;
-  if (mode === "active_days") return new Set(sorted.map((c) => dayKey(c.consumedAt))).size;
+  if (mode === "active_days")
+    return new Set(sorted.map((c) => dayKey(c.consumedAt, timeZone))).size;
   const perDay = new Map<string, number>();
   const seen = new Set<string>();
   let points = 0;
   for (const c of sorted) {
-    const day = dayKey(c.consumedAt);
+    const day = dayKey(c.consumedAt, timeZone);
     const used = perDay.get(day) ?? 0;
     perDay.set(day, used + 1);
     const basePoint = used < cap ? 1 : 0;
@@ -44,37 +74,56 @@ function pointsFor(mode: ScoringMode, cap: number, sorted: readonly CheckIn[]): 
   return points;
 }
 
-function cappedOutCount(cap: number, sorted: readonly CheckIn[]): number {
+function cappedOutCount(
+  sorted: readonly EligibilityCheckIn[],
+  cap: number,
+  timeZone: string,
+): number {
   const perDay = new Map<string, number>();
-  for (const c of sorted)
-    perDay.set(dayKey(c.consumedAt), (perDay.get(dayKey(c.consumedAt)) ?? 0) + 1);
+  for (const c of sorted) {
+    const key = dayKey(c.consumedAt, timeZone);
+    perDay.set(key, (perDay.get(key) ?? 0) + 1);
+  }
   return [...perDay.values()].reduce((sum, n) => sum + Math.max(0, n - cap), 0);
 }
 
 export function scoreMember(
-  challenge: Challenge,
-  checkIns: readonly CheckIn[],
-  memberId: string,
+  challenge: ScoringChallenge,
+  checkIns: readonly EligibilityCheckIn[],
+  memberOrTarget: ScoringTarget,
 ): MemberScore {
-  const sorted = checkIns
-    .filter((c) => c.memberId === memberId && isEligibleForChallenge(c, challenge))
-    .toSorted((a, b) => a.consumedAt.localeCompare(b.consumedAt));
+  const memberId = typeof memberOrTarget === "string" ? memberOrTarget : memberOrTarget.memberId;
+  const timeZone = typeof memberOrTarget === "string" ? "UTC" : (memberOrTarget.timeZone ?? "UTC");
+  const sorted = sortedEligibleForMember(checkIns, challenge, memberId);
   return {
     memberId,
-    points: pointsFor(challenge.scoring, challenge.dailyPointCap, sorted),
+    points: pointsFor(sorted, {
+      mode: challenge.scoring,
+      cap: challenge.dailyPointCap,
+      timeZone,
+    }),
     cans: sorted.length,
-    cappedOut: cappedOutCount(challenge.dailyPointCap, sorted),
+    cappedOut: cappedOutCount(sorted, challenge.dailyPointCap, timeZone),
   };
 }
 
 export function challengeStandings(
-  challenge: Challenge,
-  checkIns: readonly CheckIn[],
-  memberIds: readonly string[],
+  challenge: ScoringChallenge,
+  checkIns: readonly EligibilityCheckIn[],
+  participants: readonly StandingsParticipant[],
 ): readonly MemberScore[] {
-  return memberIds
-    .map((id) => scoreMember(challenge, checkIns, id))
-    .toSorted((a, b) => b.points - a.points || b.cans - a.cans);
+  return participants
+    .map((participant) =>
+      typeof participant === "string"
+        ? scoreMember(challenge, checkIns, participant)
+        : scoreMember(challenge, checkIns, {
+            memberId: participant.id,
+            timeZone: participant.timezone,
+          }),
+    )
+    .toSorted(
+      (a, b) => b.points - a.points || b.cans - a.cans || a.memberId.localeCompare(b.memberId),
+    );
 }
 
 export interface CapNotice {
@@ -83,15 +132,17 @@ export interface CapNotice {
 }
 
 export function todayCapNotice(
-  challenge: Challenge,
-  checkIns: readonly CheckIn[],
-  options: { readonly memberId: string; readonly todayKey: string },
+  challenge: Pick<ScoringChallenge, "brandRule" | "startsAt" | "endsAt" | "dailyPointCap">,
+  checkIns: readonly EligibilityCheckIn[],
+  options: {
+    readonly memberId: string;
+    readonly todayKey: string;
+    readonly timeZone?: string | undefined;
+  },
 ): CapNotice {
-  const today = checkIns.filter(
-    (c) =>
-      c.memberId === options.memberId &&
-      dayKey(c.consumedAt) === options.todayKey &&
-      isEligibleForChallenge(c, challenge),
+  const timeZone = options.timeZone ?? "UTC";
+  const today = dedupeEligibleCheckIns(checkIns, challenge, options.memberId).filter(
+    (c) => dayKey(c.consumedAt, timeZone) === options.todayKey,
   );
   return {
     cansToday: today.length,
@@ -120,5 +171,5 @@ export function clubVsClub(
       score:
         mode === "total" ? e.points : Math.round((e.points / Math.max(1, e.members)) * 10) / 10,
     }))
-    .toSorted((a, b) => b.score - a.score);
+    .toSorted((a, b) => b.score - a.score || a.id.localeCompare(b.id));
 }

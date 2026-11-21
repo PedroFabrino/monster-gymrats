@@ -11,6 +11,8 @@ import {
   SAMPLE_AUTH_USER,
   SequentialIds,
 } from "@/application/test-fakes";
+import { FakeChallengeRepository } from "@/application/test-challenge-fake";
+import { FakeClubRepository } from "@/application/test-club-fake";
 import { addHours } from "@/domain/time";
 import { handleGetCheckIns, handlePostCheckIn } from "./handlers";
 import { handleIdentifyCan } from "./identify/handlers";
@@ -25,6 +27,8 @@ async function makeHarness(opts?: {
 }) {
   const catalog = new FakeCatalogRepository();
   const checkIns = new FakeCheckInRepository();
+  const clubs = new FakeClubRepository({ checkIns, catalog });
+  const challenges = new FakeChallengeRepository({ clubs, checkIns });
   const auth = new FakeAuthGateway(opts?.authenticated === false ? null : SAMPLE_AUTH_USER);
   const vision = opts?.visionFails
     ? {
@@ -53,10 +57,12 @@ async function makeHarness(opts?: {
     auth,
     catalog,
     checkIns,
+    clubs,
+    challenges,
     clock: new FixedClock(NOW),
     ids: new SequentialIds(),
   });
-  return { catalogService, checkInService };
+  return { catalogService, checkInService, clubs, challenges, checkIns, catalog };
 }
 
 function validCheckInBody(overrides: Readonly<Record<string, unknown>> = {}) {
@@ -212,5 +218,90 @@ describe("GET and POST /api/check-ins", () => {
     expect(await listRes.json()).toMatchObject({
       checkIns: [expect.objectContaining({ flavorId: "ultra-zero" })],
     });
+  });
+
+  it("projects Check-Ins to joined Challenges + Clubs and rejects Off-Brand or unjoined targets pre-write", async () => {
+    const { checkInService, clubs, challenges, checkIns, catalog } = await makeHarness();
+    const userId = SAMPLE_AUTH_USER.id;
+    await clubs.createClub({
+      id: "club-1",
+      name: "Monster Club",
+      inviteCode: "MCLUB1",
+      memberIds: [userId],
+      adminIds: [userId],
+      tagline: "Daily cans",
+    });
+    await challenges.createChallenge({
+      id: "ch-monster",
+      name: "Monster Only",
+      scope: "club",
+      clubId: "club-1",
+      brandRule: "monster_only",
+      scoring: "total_cans",
+      dailyPointCap: 1,
+      startsAt: addHours(NOW, -48),
+      endsAt: addHours(NOW, 48),
+      createdBy: userId,
+    });
+    await challenges.createChallenge({
+      id: "ch-unjoined",
+      name: "Other Crew",
+      scope: "community",
+      clubId: null,
+      brandRule: "multi_brand",
+      scoring: "total_cans",
+      dailyPointCap: 1,
+      startsAt: addHours(NOW, -48),
+      endsAt: addHours(NOW, 48),
+      createdBy: "u-other",
+    });
+
+    const offBrandRes = await handlePostCheckIn(
+      new Request("https://app.test/api/check-ins", {
+        method: "POST",
+        body: JSON.stringify(
+          validCheckInBody({
+            brand: "redbull",
+            flavorId: null,
+            flavorRequest: { name: "Red Bull Zero", series: "Off-Brand" },
+            challengeIds: ["ch-monster"],
+          }),
+        ),
+      }),
+      checkInService,
+    );
+    expect(offBrandRes.status).toBe(400);
+    expect(checkIns.records).toHaveLength(0);
+    expect(catalog.requests.size).toBe(0);
+
+    const unjoinedRes = await handlePostCheckIn(
+      new Request("https://app.test/api/check-ins", {
+        method: "POST",
+        body: JSON.stringify(validCheckInBody({ challengeIds: ["ch-unjoined"] })),
+      }),
+      checkInService,
+    );
+    expect(unjoinedRes.status).toBe(401);
+    expect(checkIns.records).toHaveLength(0);
+
+    const okRes = await handlePostCheckIn(
+      new Request("https://app.test/api/check-ins", {
+        method: "POST",
+        body: JSON.stringify(
+          validCheckInBody({ clubIds: ["club-1"], challengeIds: ["ch-monster"] }),
+        ),
+      }),
+      checkInService,
+    );
+    expect(okRes.status).toBe(201);
+    const createdBody = (await okRes.json()) as {
+      checkIn: { id: string };
+      shares: readonly { targetType: string; targetId: string }[];
+    };
+    expect(createdBody.shares).toEqual([
+      expect.objectContaining({ targetType: "club", targetId: "club-1" }),
+      expect.objectContaining({ targetType: "challenge", targetId: "ch-monster" }),
+    ]);
+    expect(await challenges.listChallengeCheckIns("ch-monster")).toHaveLength(1);
   });
 });

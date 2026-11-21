@@ -26,6 +26,15 @@ import type {
   TimeWindow,
 } from "@/types/domain";
 
+export type {
+  BrowserChallengeGateway,
+  ChallengeDetailOutcome,
+  ChallengeEnrollOutcome,
+  ChallengeListOutcome,
+  ChallengeMutationOutcome,
+  ChallengeRepository,
+} from "./challenge-ports";
+
 export interface AuthSessionGateway {
   getCurrentUser(): Promise<AuthUser | null>;
 }

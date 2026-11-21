@@ -8,7 +8,7 @@ import { addHours } from "@/domain/time";
 import { interpretVision } from "@/domain/vision";
 import type { AppState } from "@/state/app-state";
 import { useCheckInGateway } from "@/state/CheckInGatewayProvider";
-import type { Club, Flavor } from "@/types/domain";
+import type { Challenge, Club, Flavor } from "@/types/domain";
 import type { CaptureSource } from "./CaptureStep";
 import { inferRetroHours } from "./check-in-payload";
 import { initialDraft, type CheckInDraft } from "./draft";
@@ -82,6 +82,7 @@ interface FlowHandlersCtx {
   readonly configured: boolean;
   readonly memberId: string;
   readonly clubs: readonly Club[];
+  readonly challenges: readonly Challenge[];
   readonly catalog: readonly Flavor[];
   readonly nonCan: CaptureSource | null;
   readonly draft: CheckInDraft | null;
@@ -99,7 +100,8 @@ export function buildFlowHandlers(ctx: FlowHandlersCtx) {
     goShare: () => {
       if (ctx.draft === null) return;
       ctx.submit.clearPostError();
-      const consumedAt = addHours(ctx.state.nowIso, -ctx.draft.retroHours);
+      const baseNow = ctx.configured ? new Date().toISOString() : ctx.state.nowIso;
+      const consumedAt = addHours(baseNow, -ctx.draft.retroHours);
       ctx.setOptions(
         buildShareOptions(
           {
@@ -109,7 +111,7 @@ export function buildFlowHandlers(ctx: FlowHandlersCtx) {
             unverified: ctx.draft.unverified,
           },
           ctx.clubs,
-          ctx.configured ? [] : ctx.state.challenges,
+          ctx.challenges,
         ),
       );
     },

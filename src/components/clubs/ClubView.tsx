@@ -8,11 +8,11 @@ import { ChallengeCard } from "@/components/challenges/ChallengeCard";
 import { DexBrowser } from "@/components/dex/DexBrowser";
 import { TimelineTab } from "@/components/timeline/TimelineTab";
 import { buildClubInvitePath, isPhotoMandatory, type ClubDexItem } from "@/domain/club";
-import { useAppState } from "@/state/AppStateProvider";
 import { useAuth } from "@/state/AuthProvider";
 import { activeMemberId, clubDetailToDexCells } from "@/state/clubs-state";
 import { flavorById } from "@/state/selectors";
 import { useUi } from "@/state/UiProvider";
+import { useChallengesList } from "@/state/useChallenges";
 import { useClubDetail } from "@/state/useClubs";
 import { ClubLeaderboard } from "./ClubLeaderboard";
 
@@ -26,9 +26,12 @@ const TABS: readonly { readonly value: ClubTab; readonly label: string }[] = [
 ];
 
 function ClubChallenges({ club }: { readonly club: Club }) {
-  const { state } = useAppState();
   const { openSheet } = useUi();
-  const list = state.challenges.filter((c) => c.clubId === club.id);
+  const challengesState = useChallengesList();
+  const list =
+    challengesState.mode === "ready"
+      ? challengesState.data.filter((c) => c.clubId === club.id)
+      : [];
   return (
     <div className="flex flex-col gap-3 px-4 pt-4">
       <button
@@ -38,10 +41,18 @@ function ClubChallenges({ club }: { readonly club: Club }) {
       >
         <Plus className="h-4 w-4 text-volt" /> New Club Challenge
       </button>
+      {challengesState.mode === "error" && (
+        <p role="alert" className="text-center text-xs text-status-dispute">
+          {challengesState.message}
+        </p>
+      )}
+      {challengesState.mode === "loading" && (
+        <p className="py-6 text-center text-sm text-ink-muted">Loading Challenges...</p>
+      )}
       {list.map((c) => (
-        <ChallengeCard key={c.id} challenge={c} />
+        <ChallengeCard key={c.id} challenge={c} clubName={club.name} />
       ))}
-      {list.length === 0 && (
+      {challengesState.mode === "ready" && list.length === 0 && (
         <p className="py-8 text-center text-sm text-ink-muted">No Challenges in this Club yet.</p>
       )}
     </div>

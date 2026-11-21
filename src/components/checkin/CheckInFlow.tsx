@@ -7,6 +7,7 @@ import type { ShareOption } from "@/domain/fanout";
 import { useAppState } from "@/state/AppStateProvider";
 import { useAuth } from "@/state/AuthProvider";
 import { activeMemberId } from "@/state/clubs-state";
+import { useChallengesList } from "@/state/useChallenges";
 import { useClubsList } from "@/state/useClubs";
 import { CaptureStep, type CaptureSource } from "./CaptureStep";
 import { DetailsFields } from "./DetailsFields";
@@ -67,6 +68,7 @@ function FlowFooter(input: {
 function useActiveShareClubs() {
   const auth = useAuth();
   const clubsState = useClubsList();
+  const challengesState = useChallengesList();
   return {
     configured: auth.configured,
     memberId: activeMemberId({
@@ -75,48 +77,46 @@ function useActiveShareClubs() {
       userId: auth.user?.id ?? null,
     }),
     clubs: clubsState.mode === "ready" ? clubsState.data : [],
+    challenges: challengesState.mode === "ready" ? challengesState.data : [],
   };
 }
 
-function useCheckInController(onClose: () => void) {
-  const { state } = useAppState();
-  const { configured, memberId, clubs } = useActiveShareClubs();
-  const catalog = useCatalogList();
+function useCheckInDraftState() {
   const [scanning, setScanning] = useState<CaptureSource | null>(null);
   const [nonCan, setNonCan] = useState<CaptureSource | null>(null);
   const [draft, setDraft] = useState<CheckInDraft | null>(null);
   const [options, setOptions] = useState<readonly ShareOption[] | null>(null);
-  usePresetScan({ scanning, catalog, setScanning, setNonCan, setDraft });
-  const capture = usePhotoCaptureActions({ catalog, setScanning, setNonCan, setDraft });
-  const submit = usePostSubmission({ draft, options, onClose });
+  return { scanning, setScanning, nonCan, setNonCan, draft, setDraft, options, setOptions };
+}
+
+function useCheckInController(onClose: () => void) {
+  const { state } = useAppState();
+  const shareContext = useActiveShareClubs();
+  const catalog = useCatalogList();
+  const local = useCheckInDraftState();
+  usePresetScan({
+    scanning: local.scanning,
+    catalog,
+    setScanning: local.setScanning,
+    setNonCan: local.setNonCan,
+    setDraft: local.setDraft,
+  });
+  const capture = usePhotoCaptureActions({
+    catalog,
+    setScanning: local.setScanning,
+    setNonCan: local.setNonCan,
+    setDraft: local.setDraft,
+  });
+  const submit = usePostSubmission({ draft: local.draft, options: local.options, onClose });
   const handlers = buildFlowHandlers({
     state,
-    configured,
-    memberId,
-    clubs,
+    ...shareContext,
     catalog,
-    nonCan,
-    draft,
-    options,
     capture,
     submit,
-    setScanning,
-    setNonCan,
-    setDraft,
-    setOptions,
+    ...local,
   });
-  return {
-    catalog,
-    scanning,
-    nonCan,
-    draft,
-    setDraft,
-    options,
-    setOptions,
-    submit,
-    capture,
-    ...handlers,
-  };
+  return { catalog, submit, capture, ...local, ...handlers };
 }
 
 function ShareStepWithError(input: {

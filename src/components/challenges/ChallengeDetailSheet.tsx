@@ -1,177 +1,191 @@
 "use client";
 
-import { Info } from "lucide-react";
-import { useMemo, useState } from "react";
-import type { Challenge } from "@/types/domain";
-import { Segmented } from "@/components/ui/Controls";
-import { RankRow } from "@/components/ui/RankRow";
+import { useEffect, useRef, useState } from "react";
+import type { BrowserChallengeGateway } from "@/application/ports";
+import type { Club } from "@/types/domain";
+import type { ClubVsClubMode } from "@/domain/scoring";
 import { Sheet } from "@/components/ui/Sheet";
-import { ME_ID } from "@/data/mock-data";
-import { personalDex } from "@/domain/dex";
-import { SCORING_HINT, SCORING_LABEL, todayCapNotice, type ClubVsClubMode } from "@/domain/scoring";
-import { dayKey, daysUntil, formatDateRange } from "@/domain/time";
 import { useAppState } from "@/state/AppStateProvider";
-import { clubRows, individualRows } from "@/state/challenge-selectors";
-import { useTodayKey } from "@/state/hooks";
-import { challengeCheckIns, memberById, myClubs } from "@/state/selectors";
-import { BrandRulePill, CapPill } from "./ChallengeCard";
+import { useAuth } from "@/state/AuthProvider";
+import { useChallengeGateway, useChallengeInvalidation } from "@/state/ClubGatewayProvider";
+import { activeMemberIdOrDemo } from "@/state/clubs-state";
+import { useNowIso } from "@/state/hooks";
+import { useChallengeDetail } from "@/state/useChallenges";
+import { useClubsList } from "@/state/useClubs";
+import { useUi } from "@/state/UiProvider";
+import { ChallengeDetailBody } from "./ChallengeDetailParts";
 
 type View = "individual" | ClubVsClubMode;
 
-const VIEWS: readonly { readonly value: View; readonly label: string }[] = [
-  { value: "individual", label: "Individual" },
-  { value: "total", label: "Club vs. Club (Total)" },
-  { value: "average", label: "(Average)" },
-];
-
-const ORDINAL = ["1st", "2nd", "3rd"];
-
-function CapExplainer({ challenge }: { readonly challenge: Challenge }) {
-  const { state } = useAppState();
-  const todayKey = useTodayKey();
-  const notice = todayCapNotice(challenge, challengeCheckIns(state, challenge.id), {
-    memberId: ME_ID,
-    todayKey,
-  });
-  const capped = challenge.scoring === "total_cans" || challenge.scoring === "flavor_hunter";
-  if (!capped || notice.cansToday <= challenge.dailyPointCap) return null;
-  const nth = ORDINAL[notice.cansToday - 1] ?? `${notice.cansToday}th`;
-  const dex = personalDex(state.checkIns, ME_ID);
-  const pastCap = challengeCheckIns(state, challenge.id)
-    .filter((c) => c.memberId === ME_ID && dayKey(c.consumedAt) === todayKey)
-    .toSorted((a, b) => a.consumedAt.localeCompare(b.consumedAt))
-    .slice(challenge.dailyPointCap);
-  const unlockedSlot = pastCap.some(
-    (c) => c.flavorId !== null && dex.get(c.flavorId)?.firstAt === c.consumedAt,
-  );
-  return (
-    <div className="flex gap-3 rounded-2xl border border-status-unverified/40 bg-status-unverified/[0.08] p-3 text-xs leading-5 text-ink">
-      <Info className="mt-0.5 h-4 w-4 shrink-0 text-status-unverified" />
-      <p>
-        <span className="font-bold text-status-unverified">
-          Daily Point Cap ({challenge.dailyPointCap}/day):
-        </span>{" "}
-        Your {nth} can today gave +0 volume points here, but still counted +1 to Flavor Counts
-        {unlockedSlot ? " & unlocked a new Flavor Dex slot" : " & your Flavor Dex history"}!
-      </p>
-    </div>
-  );
-}
-
-function Standings({ challenge, view }: { readonly challenge: Challenge; readonly view: View }) {
-  const { state } = useAppState();
-  const clubIds = new Set(myClubs(state).map((c) => c.id));
-  const rows = useMemo(
-    () => (view === "individual" ? null : clubRows(state, challenge, view)),
-    [state, challenge, view],
-  );
-  const people = useMemo(() => individualRows(state, challenge), [state, challenge]);
-  if (rows !== null) {
-    return (
-      <ol className="flex flex-col gap-1.5">
-        {rows.map((r, i) => (
-          <RankRow
-            key={r.id}
-            rank={i + 1}
-            name={r.name}
-            value={r.score.toLocaleString("en-US")}
-            sub={`${r.members} members${view === "average" ? " • pts / member" : ""}`}
-            highlight={clubIds.has(r.id)}
-          />
-        ))}
-      </ol>
-    );
-  }
-  return (
-    <ol className="flex flex-col gap-1.5">
-      {people.slice(0, 15).map((r, i) => (
-        <RankRow
-          key={r.id}
-          rank={i + 1}
-          name={r.name}
-          member={r.memberId === null ? undefined : memberById(state, r.memberId)}
-          value={r.points}
-          sub={r.cappedOut > 0 ? `${r.cappedOut} cans past the cap` : undefined}
-          highlight={r.id === ME_ID}
-        />
-      ))}
-    </ol>
-  );
-}
-
-function ChallengeOverview({
-  challenge,
-  nowIso,
-}: {
-  readonly challenge: Challenge;
-  readonly nowIso: string;
-}) {
-  return (
-    <>
-      <div className="flex flex-wrap gap-1.5">
-        <BrandRulePill challenge={challenge} />
-        <CapPill cap={challenge.dailyPointCap} />
-      </div>
-      <div className="grid grid-cols-3 gap-2 text-center">
-        {[
-          ["Scoring", SCORING_LABEL[challenge.scoring]],
-          ["Players", challenge.playerCount.toLocaleString("en-US")],
-          ["Ends in", `${daysUntil(nowIso, challenge.endsAt)}d`],
-        ].map(([label, value]) => (
-          <div key={label} className="rounded-xl bg-carbon p-2.5">
-            <p className="text-[10px] uppercase tracking-wider text-ink-faint">{label}</p>
-            <p className="metric mt-0.5 text-sm font-bold">{value}</p>
-          </div>
-        ))}
-      </div>
-      <p className="text-xs text-ink-muted">
-        {SCORING_HINT[challenge.scoring]} • {formatDateRange(challenge.startsAt, challenge.endsAt)}
-      </p>
-    </>
-  );
-}
-
-function JoinChallengeButton({
-  joined,
-  onToggle,
-}: {
+function JoinChallengeButton(input: {
   readonly joined: boolean;
+  readonly busy: boolean;
   readonly onToggle: () => void;
 }) {
   return (
     <button
       type="button"
-      onClick={onToggle}
-      className={joined ? "btn-ghost w-full" : "btn-primary w-full"}
+      disabled={input.busy}
+      onClick={input.onToggle}
+      className={input.joined ? "btn-ghost w-full" : "btn-primary w-full"}
     >
-      {joined ? "Leave Challenge" : "Join Challenge"}
+      {input.busy ? "Updating..." : input.joined ? "Leave Challenge" : "Join Challenge"}
     </button>
   );
 }
 
-function ChallengeDetailBody({
-  challenge,
-  nowIso,
-  view,
-  onView,
-}: {
-  readonly challenge: Challenge;
-  readonly nowIso: string;
+type EnrollResult =
+  | { readonly kind: "ok" }
+  | { readonly kind: "aborted" }
+  | { readonly kind: "error"; readonly message: string };
+
+async function performRemoteEnrollment(input: {
+  readonly challengeId: string;
+  readonly clubId?: string;
+  readonly enrolled: boolean;
+  readonly gateway: BrowserChallengeGateway;
+  readonly invalidateChallenges: () => void;
+  readonly signal: AbortSignal;
+}): Promise<EnrollResult> {
+  try {
+    const res = await input.gateway.enrollInChallenge(
+      input.challengeId,
+      { clubId: input.clubId ?? null, enrolled: input.enrolled },
+      input.signal,
+    );
+    if (!res.ok) return { kind: "error", message: res.message };
+    input.invalidateChallenges();
+    return { kind: "ok" };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") return { kind: "aborted" };
+    return { kind: "error", message: "Network error while updating enrollment." };
+  }
+}
+
+function resolveEnrollmentGate(input: {
+  readonly configured: boolean;
+  readonly status: string;
+  readonly clubId?: string | undefined;
+}): "local" | "unauthenticated" | "remote" {
+  if (!input.configured && input.clubId === undefined) return "local";
+  if (input.configured && input.status !== "authenticated") return "unauthenticated";
+  return "remote";
+}
+
+function useChallengeEnrollmentController(challengeId: string) {
+  const { dispatch } = useAppState();
+  const auth = useAuth();
+  const gateway = useChallengeGateway();
+  const { invalidateChallenges } = useChallengeInvalidation();
+  const { showToast } = useUi();
+  const abortRef = useRef<AbortController | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const runEnrollment = async (opts: { readonly clubId?: string; readonly enrolled: boolean }) => {
+    setActionError(null);
+    const gate = resolveEnrollmentGate({
+      configured: auth.configured,
+      status: auth.status,
+      clubId: opts.clubId,
+    });
+    if (gate === "local") return dispatch({ type: "toggle_join_challenge", challengeId });
+    if (gate === "unauthenticated") {
+      return setActionError("Sign in required to update Challenge enrollment.");
+    }
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setBusyKey(opts.clubId ?? "self");
+    const outcome = await performRemoteEnrollment({
+      challengeId,
+      ...opts,
+      gateway,
+      invalidateChallenges,
+      signal: controller.signal,
+    });
+    if (outcome.kind === "aborted") return;
+    setBusyKey(null);
+    if (outcome.kind === "error") return setActionError(outcome.message);
+    showToast(opts.enrolled ? "Enrolled in Challenge" : "Left Challenge");
+  };
+
+  return { busyKey, actionError, runEnrollment };
+}
+
+function buildSheetTitle(
+  detailState: ReturnType<typeof useChallengeDetail>,
+  clubs: readonly Club[],
+): { readonly title: string; readonly subtitle: string } {
+  if (detailState.mode === "loading") return { title: "Challenge", subtitle: "Loading..." };
+  if (detailState.mode !== "ready") return { title: "Challenge", subtitle: "Unavailable" };
+  const { challenge } = detailState.data;
+  if (challenge.scope === "community") {
+    return { title: challenge.name, subtitle: "Community Challenge" };
+  }
+  const club = clubs.find((c) => c.id === challenge.clubId);
+  return { title: challenge.name, subtitle: `${club?.name ?? "Club"} Challenge` };
+}
+
+function useChallengeSheetModel(challengeId: string) {
+  const auth = useAuth();
+  const nowIso = useNowIso();
+  const detailState = useChallengeDetail(challengeId);
+  const clubsState = useClubsList();
+  const meId = activeMemberIdOrDemo({
+    configured: auth.configured,
+    authStatus: auth.status,
+    userId: auth.user?.id ?? null,
+  });
+  const clubs = clubsState.mode === "ready" ? clubsState.data : [];
+  const detail = detailState.mode === "ready" ? detailState.data : null;
+  const header = buildSheetTitle(detailState, clubs);
+  return {
+    nowIso,
+    detailState,
+    detail,
+    header,
+    meId,
+    canEnrollClubs: auth.status === "authenticated",
+    myClubIds: new Set(clubs.filter((c) => c.memberIds.includes(meId)).map((c) => c.id)),
+    adminClubs: clubs.filter((c) => c.adminIds.includes(meId)),
+  };
+}
+
+function ChallengeSheetContent(input: {
+  readonly model: ReturnType<typeof useChallengeSheetModel>;
   readonly view: View;
+  readonly ctrl: ReturnType<typeof useChallengeEnrollmentController>;
   readonly onView: (v: View) => void;
 }) {
+  const { model, ctrl } = input;
+  if (model.detailState.mode === "loading") {
+    return <p className="py-8 text-center text-sm text-ink-muted">Loading standings...</p>;
+  }
+  if (model.detailState.mode === "error") {
+    return (
+      <p role="alert" className="py-8 text-center text-sm text-status-dispute">
+        {model.detailState.message}
+      </p>
+    );
+  }
+  if (model.detail === null) return null;
   return (
-    <div className="flex flex-col gap-4">
-      <ChallengeOverview challenge={challenge} nowIso={nowIso} />
-      {challenge.joined && <CapExplainer challenge={challenge} />}
-      {challenge.scope === "community" && (
-        <Segmented options={VIEWS} value={view} onChange={onView} />
-      )}
-      <Standings
-        challenge={challenge}
-        view={challenge.scope === "community" ? view : "individual"}
-      />
-    </div>
+    <ChallengeDetailBody
+      detail={model.detail}
+      nowIso={model.nowIso}
+      view={input.view}
+      meId={model.meId}
+      canEnrollClubs={model.canEnrollClubs}
+      myClubIds={model.myClubIds}
+      adminClubs={model.adminClubs}
+      busyClubId={ctrl.busyKey !== "self" ? ctrl.busyKey : null}
+      actionError={ctrl.actionError}
+      onView={input.onView}
+      onToggleClub={(clubId, enrolled) => void ctrl.runEnrollment({ clubId, enrolled })}
+    />
   );
 }
 
@@ -182,33 +196,27 @@ export function ChallengeDetailSheet({
   readonly challengeId: string;
   readonly onClose: () => void;
 }) {
-  const { state, dispatch } = useAppState();
   const [view, setView] = useState<View>("individual");
-  const challenge = state.challenges.find((c) => c.id === challengeId);
-  if (challenge === undefined) return null;
-  const club = state.clubs.find((c) => c.id === challenge.clubId);
-  const subtitle =
-    challenge.scope === "community" ? "Community Challenge" : `${club?.name ?? "Club"} Challenge`;
+  const model = useChallengeSheetModel(challengeId);
+  const ctrl = useChallengeEnrollmentController(challengeId);
+  const footer =
+    model.detail === null ? undefined : (
+      <JoinChallengeButton
+        joined={model.detail.challenge.joined}
+        busy={ctrl.busyKey === "self"}
+        onToggle={() => void ctrl.runEnrollment({ enrolled: !model.detail?.challenge.joined })}
+      />
+    );
 
   return (
     <Sheet
-      title={challenge.name}
-      subtitle={subtitle}
+      title={model.header.title}
+      subtitle={model.header.subtitle}
       onClose={onClose}
-      footer={
-        <JoinChallengeButton
-          joined={challenge.joined}
-          onToggle={() => dispatch({ type: "toggle_join_challenge", challengeId })}
-        />
-      }
+      footer={footer}
       tall
     >
-      <ChallengeDetailBody
-        challenge={challenge}
-        nowIso={state.nowIso}
-        view={view}
-        onView={setView}
-      />
+      <ChallengeSheetContent model={model} view={view} ctrl={ctrl} onView={setView} />
     </Sheet>
   );
 }

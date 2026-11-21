@@ -75,8 +75,27 @@ describe("scoreMember", () => {
     });
   });
 
-  it("ignores Check-Ins outside the Challenge window", () => {
+  it("counts unique calendar days in the member's timezone for Active Days mode", () => {
+    const tzCheckIns = [
+      can("1", "2026-11-18T02:30:00.000Z"),
+      can("2", "2026-11-18T14:00:00.000Z", { flavorId: "mango-loco" }),
+      can("3", "2026-11-19T12:00:00.000Z"),
+    ];
+    expect(
+      scoreMember({ ...base, scoring: "active_days" }, tzCheckIns, {
+        memberId: "a",
+        timeZone: "America/Sao_Paulo",
+      }),
+    ).toMatchObject({ points: 3, cans: 3, cappedOut: 0 });
+    expect(scoreMember({ ...base, scoring: "active_days" }, tzCheckIns, "a")).toMatchObject({
+      points: 2,
+      cans: 3,
+    });
+  });
+
+  it("ignores Check-Ins outside the Challenge window even with offset timestamps", () => {
     expect(scoreMember(base, [can("1", "2026-10-31T23:00:00.000Z")], "a").points).toBe(0);
+    expect(scoreMember(base, [can("2", "2026-11-01T01:00:00+02:00")], "a").points).toBe(0);
   });
 });
 

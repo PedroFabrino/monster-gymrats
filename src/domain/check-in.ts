@@ -158,6 +158,7 @@ export const CreateCheckInInputSchema = z
       })
       .nullable(),
     clubIds: z.array(z.string().trim().min(1).max(64)).max(50).optional().default([]),
+    challengeIds: z.array(z.string().trim().min(1).max(64)).max(50).optional().default([]),
   })
   .refine((data) => data.flavorId !== null || data.flavorRequest !== null, {
     message: "Select a canonical Flavor or submit a Flavor Request",

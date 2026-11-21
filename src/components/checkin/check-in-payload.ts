@@ -113,6 +113,9 @@ export function buildCreateCheckInApiInput(
   const clubIds = (options ?? [])
     .filter((o) => o.targetType === "club" && o.selected)
     .map((o) => o.targetId);
+  const challengeIds = (options ?? [])
+    .filter((o) => o.targetType === "challenge" && o.selected)
+    .map((o) => o.targetId);
   return {
     flavorId: draft.flavorId,
     brand: draft.brand,
@@ -128,6 +131,7 @@ export function buildCreateCheckInApiInput(
     overrideUnverified: draft.unverified,
     flavorRequest: requestForDraft(draft),
     clubIds,
+    challengeIds,
   };
 }
 
@@ -138,13 +142,8 @@ export function applyServerCheckInToPayload(
   serverShares?: readonly GroupShare[],
 ): PostCheckInPayload {
   const checkInId = serverCheckIn.id;
-  const nonClubShares = payload.shares
-    .filter((s) => s.targetType !== "club")
-    .map((s) => ({ ...s, checkInId }));
   const shares =
-    serverShares === undefined
-      ? payload.shares.map((s) => ({ ...s, checkInId }))
-      : [...serverShares, ...nonClubShares];
+    serverShares === undefined ? payload.shares.map((s) => ({ ...s, checkInId })) : serverShares;
   return {
     ...payload,
     checkIn: {

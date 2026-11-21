@@ -73,10 +73,19 @@ describe("check-in payload helpers", () => {
         selected: false,
         blockedReason: null,
       },
+      {
+        key: "challenge:ch1",
+        targetType: "challenge",
+        targetId: "ch1",
+        label: "Dex Sprint",
+        selected: true,
+        blockedReason: null,
+      },
     ]);
     expect(apiInput?.consumedAt).toBe(realNow);
     expect(apiInput?.visionDetectedCan).toBe(true);
     expect(apiInput?.clubIds).toEqual(["c1"]);
+    expect(apiInput?.challengeIds).toEqual(["ch1"]);
   });
 
   it("syncs server Check-In ID and pending_flavor display state cleanly", () => {

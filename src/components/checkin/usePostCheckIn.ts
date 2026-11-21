@@ -9,7 +9,11 @@ import type { AppAction, PostCheckInPayload } from "@/state/app-state";
 import { useAppState } from "@/state/AppStateProvider";
 import { useAuth } from "@/state/AuthProvider";
 import { useCheckInGateway } from "@/state/CheckInGatewayProvider";
-import { useClubInvalidation, useClubTimelineInvalidation } from "@/state/ClubGatewayProvider";
+import {
+  useChallengeInvalidation,
+  useClubInvalidation,
+  useClubTimelineInvalidation,
+} from "@/state/ClubGatewayProvider";
 import { activeMemberIdOrDemo } from "@/state/clubs-state";
 import { useUi } from "@/state/UiProvider";
 import {
@@ -65,6 +69,7 @@ interface RunPostCtx {
   readonly dispatch: (action: AppAction) => void;
   readonly invalidateClubs: () => void;
   readonly invalidateTimeline: () => void;
+  readonly invalidateChallenges: () => void;
   readonly showToast: (msg: string) => void;
   readonly onClose: () => void;
 }
@@ -117,6 +122,7 @@ async function runPostSubmission(ctx: RunPostCtx) {
   if (ctx.authenticated) {
     ctx.invalidateClubs();
     ctx.invalidateTimeline();
+    ctx.invalidateChallenges();
   }
   const count = synced.shares.length;
   ctx.showToast(`Check-In posted to ${count} place${count === 1 ? "" : "s"}`);
@@ -142,6 +148,7 @@ export function usePostSubmission(input: {
   const gateway = useCheckInGateway();
   const { invalidateClubs } = useClubInvalidation();
   const { invalidateTimeline } = useClubTimelineInvalidation();
+  const { invalidateChallenges } = useChallengeInvalidation();
   const { showToast } = useUi();
   const abortRef = useRef<AbortController | null>(null);
   const [posting, setPosting] = useState(false);
@@ -164,6 +171,7 @@ export function usePostSubmission(input: {
       dispatch,
       invalidateClubs,
       invalidateTimeline,
+      invalidateChallenges,
       showToast,
       onClose: input.onClose,
     });
