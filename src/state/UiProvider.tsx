@@ -1,13 +1,19 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import type { WrappedPeriod } from "@/domain/recap";
 
 export type SheetRoute =
   | { readonly kind: "check_in" }
   | { readonly kind: "flavor"; readonly flavorId: string; readonly clubId: string | null }
   | { readonly kind: "install" }
   | { readonly kind: "profile" }
-  | { readonly kind: "wrapped" }
+  | {
+      readonly kind: "wrapped";
+      readonly clubId?: string | null;
+      readonly period?: WrappedPeriod;
+    }
+  | { readonly kind: "challenge_recap"; readonly challengeId: string }
   | { readonly kind: "comments"; readonly checkInId: string; readonly clubId?: string | null }
   | { readonly kind: "dispute"; readonly checkInId: string; readonly clubId?: string | null }
   | { readonly kind: "challenge"; readonly challengeId: string }

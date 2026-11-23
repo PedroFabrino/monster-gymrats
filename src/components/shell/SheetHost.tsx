@@ -4,6 +4,7 @@ import type { ReactElement } from "react";
 import { useUi, type SheetRoute } from "@/state/UiProvider";
 import { CheckInFlow } from "@/components/checkin/CheckInFlow";
 import { ChallengeDetailSheet } from "@/components/challenges/ChallengeDetailSheet";
+import { ChallengeRecapSheet } from "@/components/challenges/ChallengeRecapSheet";
 import { CreateChallengeSheet } from "@/components/challenges/CreateChallengeSheet";
 import { CreateClubSheet, JoinClubSheet } from "@/components/clubs/ClubFormSheets";
 import { ClubSettingsSheet } from "@/components/clubs/ClubSettingsSheet";
@@ -29,7 +30,16 @@ const RENDERERS: SheetRendererMap = {
   ),
   install: (_, onClose) => <InstallGuideSheet onClose={onClose} />,
   profile: (_, onClose) => <ProfileSheet onClose={onClose} />,
-  wrapped: (_, onClose) => <WrappedSheet onClose={onClose} />,
+  wrapped: (s, onClose) => (
+    <WrappedSheet
+      initialClubId={s.clubId ?? null}
+      initialPeriod={s.period ?? "month"}
+      onClose={onClose}
+    />
+  ),
+  challenge_recap: (s, onClose) => (
+    <ChallengeRecapSheet challengeId={s.challengeId} onClose={onClose} />
+  ),
   comments: (s, onClose) => (
     <CommentsSheet checkInId={s.checkInId} clubId={s.clubId ?? null} onClose={onClose} />
   ),

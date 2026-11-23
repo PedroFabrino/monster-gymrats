@@ -1,181 +1,212 @@
 "use client";
 
-import { Crown, Flame, Share2 } from "lucide-react";
-import { useMemo } from "react";
-import { Wordmark } from "@/components/shell/TopBar";
-import { CanArt } from "@/components/ui/CanArt";
+import { Download, Share2 } from "lucide-react";
+import { useState } from "react";
+import { renderWrappedCardPng } from "@/components/recaps/recap-card-canvas";
+import { useRecapExporter, type RecapExportConfig } from "@/components/recaps/useRecapExporter";
+import { WrappedPosterCard } from "@/components/recaps/WrappedPosterCard";
+import { Segmented } from "@/components/ui/Controls";
 import { Sheet } from "@/components/ui/Sheet";
-import { MONSTER_FLAVORS } from "@/data/flavors";
-import type { PersonalAnalyticsResponse } from "@/domain/analytics";
-import { dexProgress } from "@/domain/dex";
-import { localFlavorCounts, type FlavorCount } from "@/domain/stats";
+import type { WrappedPeriod, WrappedRecapCard, WrappedScope } from "@/domain/recap";
 import type { AnalyticsLoadState } from "@/state/analytics-state";
-import { useAppState } from "@/state/AppStateProvider";
-import { useAuth } from "@/state/AuthProvider";
-import { myCrownIds, myDexCells } from "@/state/dex-selectors";
-import { useMe, useStreak } from "@/state/hooks";
-import { useUi } from "@/state/UiProvider";
-import { flavorById, myCheckIns } from "@/state/selectors";
-import { usePersonalAnalytics } from "@/state/useAnalytics";
+import { useClubsList } from "@/state/useClubs";
+import { useWrappedRecap } from "@/state/useRecaps";
+import type { Club } from "@/types/domain";
 
-function TopFlavorsList({ top }: { readonly top: readonly FlavorCount[] }) {
-  return (
-    <ol className="mt-5 flex flex-col gap-2">
-      {top.map((t, i) => {
-        const f = flavorById(t.flavorId);
-        return (
-          <li key={t.flavorId} className="flex items-center gap-3">
-            <span className="metric w-4 text-sm font-bold text-ink-faint">{i + 1}</span>
-            {f !== undefined && <CanArt color={f.color} accent={f.accent} className="h-8" />}
-            <span className="flex-1 truncate text-sm font-semibold">{f?.name ?? t.flavorId}</span>
-            <span className="metric text-xs text-ink-muted">x{t.count}</span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
+const PERIODS: readonly { readonly value: WrappedPeriod; readonly label: string }[] = [
+  { value: "month", label: "Month" },
+  { value: "year", label: "Year" },
+  { value: "all", label: "All-Time" },
+];
 
-function WrappedMetricsGrid({
-  dexPct,
-  longestStreak,
-  crowns,
+function ScopeSelector({
+  scope,
+  clubs,
+  clubId,
+  onSelectPersonal,
+  onSelectClub,
 }: {
-  readonly dexPct: number;
-  readonly longestStreak: number;
-  readonly crowns: number;
+  readonly scope: WrappedScope;
+  readonly clubs: readonly Club[];
+  readonly clubId: string | null;
+  readonly onSelectPersonal: () => void;
+  readonly onSelectClub: (id: string) => void;
 }) {
+  if (clubs.length === 0) return null;
   return (
-    <div className="mt-5 grid grid-cols-3 gap-2 text-center">
-      <div className="rounded-xl bg-void/60 p-2">
-        <p className="metric text-lg font-bold">{dexPct}%</p>
-        <p className="text-[10px] uppercase text-ink-faint">Flavor Dex</p>
-      </div>
-      <div className="rounded-xl bg-void/60 p-2">
-        <p className="metric flex items-center justify-center gap-1 text-lg font-bold">
-          <Flame className="h-4 w-4 text-volt" />
-          {longestStreak}
-        </p>
-        <p className="text-[10px] uppercase text-ink-faint">Best streak</p>
-      </div>
-      <div className="rounded-xl bg-void/60 p-2">
-        <p className="metric flex items-center justify-center gap-1 text-lg font-bold">
-          <Crown className="h-4 w-4 fill-series-rehab text-series-rehab" />
-          {crowns}
-        </p>
-        <p className="text-[10px] uppercase text-ink-faint">Crowns</p>
-      </div>
+    <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
+      <button
+        type="button"
+        onClick={onSelectPersonal}
+        className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${scope === "personal" ? "bg-volt text-void" : "bg-carbon text-ink-muted"}`}
+      >
+        Personal
+      </button>
+      {clubs.map((c) => (
+        <button
+          key={c.id}
+          type="button"
+          onClick={() => onSelectClub(c.id)}
+          className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${scope === "club" && clubId === c.id ? "bg-volt text-void" : "bg-carbon text-ink-muted"}`}
+        >
+          {c.name}
+        </button>
+      ))}
     </div>
   );
 }
 
-function WrappedPoster({
-  displayName,
-  total,
-  top,
-  dexPct,
-  longestStreak,
-  crowns,
+function WrappedShareFooter({
+  card,
+  busy,
+  onShare,
+  onDownload,
 }: {
-  readonly displayName: string;
-  readonly total: number;
-  readonly top: readonly FlavorCount[];
-  readonly dexPct: number;
-  readonly longestStreak: number;
-  readonly crowns: number;
+  readonly card: WrappedRecapCard | null;
+  readonly busy: boolean;
+  readonly onShare: () => void;
+  readonly onDownload: () => void;
 }) {
   return (
-    <div className="claw-bg relative overflow-hidden rounded-3xl border border-volt/40 bg-gradient-to-br from-[#16220A] via-carbon to-void p-5">
-      <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-volt/20 blur-3xl" />
-      <Wordmark />
-      <p className="mt-4 text-sm text-ink-muted">{displayName} cracked open</p>
-      <p className="metric font-display text-6xl font-extrabold leading-none text-volt">{total}</p>
-      <p className="text-sm text-ink-muted">cans of Monster</p>
-      <TopFlavorsList top={top} />
-      <WrappedMetricsGrid dexPct={dexPct} longestStreak={longestStreak} crowns={crowns} />
+    <div className="flex gap-2">
+      <button
+        type="button"
+        className="btn-primary flex-1"
+        disabled={card === null || busy}
+        onClick={onShare}
+      >
+        <Share2 className="h-4 w-4" /> {busy ? "Preparing..." : "Share Recap Card"}
+      </button>
+      <button
+        type="button"
+        aria-label="Save PNG"
+        className="btn-ghost shrink-0 px-3"
+        disabled={card === null || busy}
+        onClick={onDownload}
+      >
+        <Download className="h-4 w-4" />
+      </button>
     </div>
   );
 }
 
-function shareWrapped(text: string, showToast: (msg: string) => void) {
-  if (navigator.share === undefined) {
-    showToast("Recap card ready to share");
-    return;
-  }
-  navigator.share({ text }).then(
-    () => showToast("Shared!"),
-    () => showToast("Share cancelled"),
-  );
+function toWrappedExportConfig(card: WrappedRecapCard | null): RecapExportConfig | null {
+  if (card === null) return null;
+  return {
+    renderBlob: () => renderWrappedCardPng(card),
+    filename: `monster-rats-wrapped-${card.scope}-${card.period}.png`,
+    title: `${card.subjectName} — Monster Rats ${card.periodLabel} Wrapped`,
+    text: card.shareText,
+    shareToast: "Shared recap card!",
+    copyToast: "Recap summary copied to clipboard",
+    downloadToast: "Wrapped card PNG downloaded",
+  };
 }
 
-function useWrappedSummary(analyticsState: AnalyticsLoadState<PersonalAnalyticsResponse>) {
-  const { state } = useAppState();
-  const preview = useMemo(() => {
-    const mine = myCheckIns(state).filter((c) => c.status !== "voided");
-    const top = localFlavorCounts(mine, { window: "all", nowIso: state.nowIso, offBrand: false });
-    return {
-      total: mine.length,
-      top: top.slice(0, 3),
-      dexPct: dexProgress(myDexCells(state), MONSTER_FLAVORS).pct,
-      crowns: myCrownIds(state).size,
-    };
-  }, [state]);
-  if (analyticsState.mode === "preview") return preview;
-  if (analyticsState.mode === "ready") {
-    return {
-      total: analyticsState.data.summary.cans,
-      top: analyticsState.data.flavorCounts.slice(0, 3),
-      dexPct: analyticsState.data.dexProgress.pct,
-      crowns: 0,
-    };
+function WrappedSheetBody(input: {
+  readonly mode: AnalyticsLoadState<unknown>["mode"];
+  readonly errorMessage: string | null;
+  readonly card: WrappedRecapCard | null;
+}) {
+  if (input.mode === "unauthenticated") {
+    return (
+      <p className="py-10 text-center text-sm text-ink-muted">
+        Sign in to view your Wrapped summary card.
+      </p>
+    );
   }
-  return { total: 0, top: [], dexPct: 0, crowns: 0 };
+  if (input.mode === "loading") {
+    return <p className="py-10 text-center text-sm text-ink-muted">Building Wrapped card...</p>;
+  }
+  if (input.mode === "error") {
+    return (
+      <p role="alert" className="text-xs text-status-dispute">
+        {input.errorMessage ?? "Failed to load Wrapped recap"}
+      </p>
+    );
+  }
+  return input.card === null ? null : <WrappedPosterCard card={input.card} />;
 }
 
-function ShareWrappedButton({ onClick }: { readonly onClick: () => void }) {
+function useWrappedSheetModel(initialClubId: string | null, initialPeriod: WrappedPeriod) {
+  const [period, setPeriod] = useState<WrappedPeriod>(initialPeriod);
+  const [scope, setScope] = useState<WrappedScope>(initialClubId !== null ? "club" : "personal");
+  const [clubId, setClubId] = useState<string | null>(initialClubId);
+  const clubsState = useClubsList();
+  const clubs = clubsState.mode === "ready" ? clubsState.data : [];
+  const recapState = useWrappedRecap({ scope, period, clubId });
+  const card = recapState.mode === "ready" ? recapState.data : null;
+  const exporter = useRecapExporter(toWrappedExportConfig(card));
+  return {
+    period,
+    setPeriod,
+    scope,
+    setScope,
+    clubId,
+    setClubId,
+    clubs,
+    recapState,
+    card,
+    exporter,
+  };
+}
+
+function WrappedSheetContent({
+  model,
+}: {
+  readonly model: ReturnType<typeof useWrappedSheetModel>;
+}) {
   return (
-    <button type="button" className="btn-primary w-full" onClick={onClick}>
-      <Share2 className="h-4 w-4" /> Share Recap Card
-    </button>
+    <div className="flex flex-col gap-3">
+      <Segmented options={PERIODS} value={model.period} onChange={model.setPeriod} />
+      <ScopeSelector
+        scope={model.scope}
+        clubs={model.clubs}
+        clubId={model.clubId}
+        onSelectPersonal={() => model.setScope("personal")}
+        onSelectClub={(id) => {
+          model.setClubId(id);
+          model.setScope("club");
+        }}
+      />
+      <WrappedSheetBody
+        mode={model.recapState.mode}
+        errorMessage={model.recapState.mode === "error" ? model.recapState.message : null}
+        card={model.card}
+      />
+    </div>
   );
 }
 
-export function WrappedSheet({ onClose }: { readonly onClose: () => void }) {
-  const { showToast } = useUi();
-  const auth = useAuth();
-  const member = useMe();
-  const streak = useStreak();
-  const analyticsState = usePersonalAnalytics({ window: "all", offBrand: false });
-  const data = useWrappedSummary(analyticsState);
-  const displayName = auth.configured ? (auth.profile?.displayName ?? "You") : member.displayName;
-  const longestStreak =
-    analyticsState.mode === "ready"
-      ? analyticsState.data.streak.longest
-      : analyticsState.mode === "preview"
-        ? streak.longest
-        : 0;
-  const summary = `My Monster Rats Wrapped: ${data.total} cans, ${data.dexPct}% Flavor Dex, ${longestStreak}-day streak.`;
+/** Displays Personal and Club Monthly/Yearly/All-Time Wrapped summary cards with PNG export. */
+export function WrappedSheet({
+  initialClubId = null,
+  initialPeriod = "month",
+  onClose,
+}: {
+  readonly initialClubId?: string | null | undefined;
+  readonly initialPeriod?: WrappedPeriod | undefined;
+  readonly onClose: () => void;
+}) {
+  const m = useWrappedSheetModel(initialClubId, initialPeriod);
+  const footer = (
+    <WrappedShareFooter
+      card={m.card}
+      busy={m.exporter.busy}
+      onShare={() => void m.exporter.share()}
+      onDownload={() => void m.exporter.download()}
+    />
+  );
 
   return (
     <Sheet
       title="Wrapped"
-      subtitle="Your all-time recap card"
+      subtitle={m.scope === "club" ? "Club summary recap card" : "Personal summary recap card"}
       onClose={onClose}
-      footer={<ShareWrappedButton onClick={() => shareWrapped(summary, showToast)} />}
+      footer={footer}
+      tall
     >
-      {analyticsState.mode === "error" && (
-        <p role="alert" className="mb-3 text-xs text-status-dispute">
-          {analyticsState.message}
-        </p>
-      )}
-      <WrappedPoster
-        displayName={displayName}
-        total={data.total}
-        top={data.top}
-        dexPct={data.dexPct}
-        longestStreak={longestStreak}
-        crowns={data.crowns}
-      />
+      <WrappedSheetContent model={m} />
     </Sheet>
   );
 }

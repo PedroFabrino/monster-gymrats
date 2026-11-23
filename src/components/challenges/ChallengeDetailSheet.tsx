@@ -1,5 +1,6 @@
 "use client";
 
+import { Trophy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { BrowserChallengeGateway } from "@/application/ports";
 import type { Club } from "@/types/domain";
@@ -14,6 +15,7 @@ import { useChallengeDetail } from "@/state/useChallenges";
 import { useClubsList } from "@/state/useClubs";
 import { useUi } from "@/state/UiProvider";
 import { ChallengeDetailBody } from "./ChallengeDetailParts";
+import { useChallengeCompletionDispatch } from "./useChallengeCompletionDispatch";
 
 type View = "individual" | ClubVsClubMode;
 
@@ -189,6 +191,37 @@ function ChallengeSheetContent(input: {
   );
 }
 
+function ChallengeSheetFooter(input: {
+  readonly joined: boolean;
+  readonly busy: boolean;
+  readonly onToggle: () => void;
+  readonly onRecap: () => void;
+}) {
+  return (
+    <div className="flex gap-2">
+      <div className="flex-1">
+        <JoinChallengeButton joined={input.joined} busy={input.busy} onToggle={input.onToggle} />
+      </div>
+      <button type="button" className="btn-ghost shrink-0 px-3" onClick={input.onRecap}>
+        <Trophy className="h-4 w-4 text-series-rehab" /> Recap
+      </button>
+    </div>
+  );
+}
+
+function shouldDispatchCompletion(
+  detail: ReturnType<typeof useChallengeSheetModel>["detail"],
+  nowIso: string,
+  adminClubs: readonly Club[],
+): boolean {
+  if (detail === null) return false;
+  if (Date.parse(nowIso) < Date.parse(detail.challenge.endsAt)) return false;
+  if (detail.challenge.joined) return true;
+  return (
+    detail.challenge.clubId !== null && adminClubs.some((c) => c.id === detail.challenge.clubId)
+  );
+}
+
 export function ChallengeDetailSheet({
   challengeId,
   onClose,
@@ -196,15 +229,22 @@ export function ChallengeDetailSheet({
   readonly challengeId: string;
   readonly onClose: () => void;
 }) {
+  const { openSheet } = useUi();
   const [view, setView] = useState<View>("individual");
   const model = useChallengeSheetModel(challengeId);
   const ctrl = useChallengeEnrollmentController(challengeId);
+  useChallengeCompletionDispatch({
+    challengeId,
+    completed: shouldDispatchCompletion(model.detail, model.nowIso, model.adminClubs),
+    showErrorToast: false,
+  });
   const footer =
     model.detail === null ? undefined : (
-      <JoinChallengeButton
+      <ChallengeSheetFooter
         joined={model.detail.challenge.joined}
         busy={ctrl.busyKey === "self"}
         onToggle={() => void ctrl.runEnrollment({ enrolled: !model.detail?.challenge.joined })}
+        onRecap={() => openSheet({ kind: "challenge_recap", challengeId })}
       />
     );
 

@@ -6,6 +6,7 @@ import { createSupabaseClubTableStore } from "./club-store";
 import { SupabaseClubRepository } from "./club-repository";
 import { createSupabaseClubTimelineTableStore } from "./club-timeline-store";
 import { SupabaseClubTimelineRepository } from "./club-timeline-repository";
+import { createNotificationDispatcherForClient } from "./notification-composition";
 import { SupabasePhotoStorageGateway } from "./photo-storage";
 import { createSupabaseServerClient } from "./server-client";
 
@@ -26,6 +27,7 @@ export async function createClubTimelineServiceFromRequest(): Promise<ClubTimeli
     clubs: new SupabaseClubRepository(createSupabaseClubTableStore(client)),
     catalog: new SupabaseCatalogRepository(createSupabaseCatalogTableStore(client)),
     timeline: new SupabaseClubTimelineRepository(createSupabaseClubTimelineTableStore(client)),
+    notifications: createNotificationDispatcherForClient(client),
     photoStorage: new SupabasePhotoStorageGateway(client),
     clock: SYSTEM_CLOCK,
     ids: CRYPTO_IDS,

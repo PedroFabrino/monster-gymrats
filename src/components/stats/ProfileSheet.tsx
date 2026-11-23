@@ -3,48 +3,13 @@
 import { Download, LogIn, LogOut, RefreshCw, Share2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import type { NotificationKind, NotificationPrefs } from "@/types/domain";
 import { FlairFields } from "@/components/onboarding/FlairFields";
 import { useProfileSave } from "@/components/onboarding/useProfileSave";
-import { Toggle } from "@/components/ui/Controls";
 import { Sheet } from "@/components/ui/Sheet";
-import { useAppState } from "@/state/AppStateProvider";
 import { useAuth } from "@/state/AuthProvider";
 import { useMe } from "@/state/hooks";
 import { useUi } from "@/state/UiProvider";
-
-const PUSH_LABELS: readonly { readonly kind: NotificationKind; readonly label: string }[] = [
-  { kind: "check_in", label: "New Club Check-In" },
-  { kind: "dispute", label: "Call BS Dispute" },
-  { kind: "reaction", label: "Reactions & Comments" },
-  { kind: "mention", label: "Club Chat @mentions" },
-  { kind: "recap", label: "Challenge Recaps" },
-];
-
-function PushPrefsList({
-  prefs,
-  onToggle,
-}: {
-  readonly prefs: NotificationPrefs;
-  readonly onToggle: (kind: NotificationKind) => void;
-}) {
-  return (
-    <section>
-      <h3 className="eyebrow mb-2">Push notifications</h3>
-      <ul className="flex flex-col gap-1.5">
-        {PUSH_LABELS.map((p) => (
-          <li
-            key={p.kind}
-            className="flex items-center justify-between rounded-xl bg-carbon px-3 py-3 text-sm"
-          >
-            {p.label}
-            <Toggle checked={prefs[p.kind]} onChange={() => onToggle(p.kind)} label={p.label} />
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
+import { PushNotificationSettings } from "./PushNotificationSettings";
 
 function ProfileQuickLinks({
   onInstall,
@@ -186,7 +151,6 @@ function useProfileDraft(onClose: () => void) {
 }
 
 export function ProfileSheet({ onClose }: { readonly onClose: () => void }) {
-  const { state, dispatch } = useAppState();
   const { openSheet } = useUi();
   const { member, profile, setProfile, saving, error, save, showToast } = useProfileDraft(onClose);
 
@@ -208,10 +172,7 @@ export function ProfileSheet({ onClose }: { readonly onClose: () => void }) {
         <AccountStatusCard onClose={onClose} onMessage={showToast} />
         <FlairFields value={profile} onChange={setProfile} />
         {error !== null && <p className="text-xs text-status-dispute">{error}</p>}
-        <PushPrefsList
-          prefs={state.notificationPrefs}
-          onToggle={(kind) => dispatch({ type: "toggle_notification_pref", kind })}
-        />
+        <PushNotificationSettings onInstallGuide={() => openSheet({ kind: "install" })} />
         <ProfileQuickLinks
           onInstall={() => openSheet({ kind: "install" })}
           onWrapped={() => openSheet({ kind: "wrapped" })}

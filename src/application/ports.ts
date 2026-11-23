@@ -27,6 +27,22 @@ export type {
   ChallengeRepository,
 } from "./challenge-ports";
 export type {
+  BrowserNotificationGateway,
+  BrowserRecapGateway,
+  ChallengeRecapOutcome,
+  NewNotificationInput,
+  NotificationDeliveryTarget,
+  NotificationDispatcher,
+  NotificationDispatchSummary,
+  NotificationPrefsOutcome,
+  NotificationRepository,
+  NotificationsInboxOutcome,
+  PushDeliveryResult,
+  PushGateway,
+  PushSubscriptionOutcome,
+  WrappedRecapOutcome,
+} from "./notification-ports";
+export type {
   AddCommentOutcome,
   BrowserClubTimelineGateway,
   ClubChatMessageOutcome,

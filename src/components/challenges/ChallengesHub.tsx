@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Challenge, ChallengeScope } from "@/types/domain";
 import { TopBar } from "@/components/shell/TopBar";
 import { useAuth } from "@/state/AuthProvider";
@@ -116,10 +116,49 @@ function useChallengesHubModel(tab: ChallengeScope) {
   };
 }
 
-export function ChallengesHub() {
+function resolveInitialChallengeSheet(
+  initialRecapId: string | null,
+  initialChallengeId: string | null,
+): {
+  readonly key: string;
+  readonly sheet:
+    | { readonly kind: "challenge_recap"; readonly challengeId: string }
+    | { readonly kind: "challenge"; readonly challengeId: string };
+} | null {
+  if (initialRecapId !== null && initialRecapId.length > 0) {
+    return {
+      key: `recap:${initialRecapId}`,
+      sheet: { kind: "challenge_recap", challengeId: initialRecapId },
+    };
+  }
+  if (initialChallengeId !== null && initialChallengeId.length > 0) {
+    return {
+      key: `challenge:${initialChallengeId}`,
+      sheet: { kind: "challenge", challengeId: initialChallengeId },
+    };
+  }
+  return null;
+}
+
+export function ChallengesHub({
+  initialRecapId = null,
+  initialChallengeId = null,
+}: {
+  readonly initialRecapId?: string | null;
+  readonly initialChallengeId?: string | null;
+} = {}) {
   const { openSheet } = useUi();
   const [tab, setTab] = useState<ChallengeScope>("club");
   const model = useChallengesHubModel(tab);
+  const openedTargetRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const target = resolveInitialChallengeSheet(initialRecapId, initialChallengeId);
+    if (target !== null && openedTargetRef.current !== target.key) {
+      openedTargetRef.current = target.key;
+      openSheet(target.sheet);
+    }
+  }, [initialChallengeId, initialRecapId, openSheet]);
 
   return (
     <>

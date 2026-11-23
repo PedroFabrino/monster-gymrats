@@ -11,6 +11,11 @@ import { createSupabaseChallengeTableStore } from "./challenge-store";
 import { SupabaseClubRepository } from "./club-repository";
 import { createSupabaseClubTableStore } from "./club-store";
 import { EmptyCheckInRepository, SeededCatalogRepository } from "./in-memory-catalog";
+import {
+  createSupabaseMemberTableStore,
+  SupabaseMemberProfileRepository,
+} from "./member-profile-repository";
+import { createNotificationDispatcherForClient } from "./notification-composition";
 import { SupabasePhotoStorageGateway } from "./photo-storage";
 import { createSupabaseServerClient } from "./server-client";
 
@@ -81,6 +86,8 @@ export async function createCheckInServiceFromRequest(): Promise<CheckInService 
     checkIns: new SupabaseCheckInRepository(createSupabaseCheckInTableStore(client)),
     clubs: new SupabaseClubRepository(createSupabaseClubTableStore(client)),
     challenges: new SupabaseChallengeRepository(createSupabaseChallengeTableStore(client)),
+    profiles: new SupabaseMemberProfileRepository(createSupabaseMemberTableStore(client)),
+    notifications: createNotificationDispatcherForClient(client),
     photoStorage: new SupabasePhotoStorageGateway(client),
     clock: SYSTEM_CLOCK,
     ids: CRYPTO_IDS,

@@ -62,7 +62,7 @@ export async function readApiErrorMessage(
 export async function fetchJsonRequest(
   url: string,
   options: {
-    readonly method: "GET" | "POST" | "PATCH";
+    readonly method: "GET" | "POST" | "PATCH" | "DELETE";
     readonly fallbackMessage: string;
     readonly body?: unknown;
     readonly signal?: AbortSignal | undefined;

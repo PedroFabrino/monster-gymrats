@@ -4,6 +4,7 @@ import { isHttpUrl } from "@/domain/url";
 export interface PublicEnv {
   readonly supabaseUrl: string | null;
   readonly supabaseAnonKey: string | null;
+  readonly vapidPublicKey: string | null;
 }
 
 /** Normalizes blank env strings to undefined so Zod defaults and optional checks apply cleanly. */
@@ -19,6 +20,7 @@ const RawPublicEnvSchema = z.object({
     .refine(isHttpUrl, "Expected a valid http:// or https:// URL")
     .optional(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1).optional(),
+  NEXT_PUBLIC_VAPID_PUBLIC_KEY: z.string().min(20).max(256).optional(),
 });
 
 /** Validates and normalizes public client/server environment variables. */
@@ -26,11 +28,13 @@ export function parsePublicEnv(raw: Readonly<Record<string, string | undefined>>
   const normalized = {
     NEXT_PUBLIC_SUPABASE_URL: emptyToUndefined(raw["NEXT_PUBLIC_SUPABASE_URL"]),
     NEXT_PUBLIC_SUPABASE_ANON_KEY: emptyToUndefined(raw["NEXT_PUBLIC_SUPABASE_ANON_KEY"]),
+    NEXT_PUBLIC_VAPID_PUBLIC_KEY: emptyToUndefined(raw["NEXT_PUBLIC_VAPID_PUBLIC_KEY"]),
   };
   const parsed = RawPublicEnvSchema.parse(normalized);
   return {
     supabaseUrl: parsed.NEXT_PUBLIC_SUPABASE_URL ?? null,
     supabaseAnonKey: parsed.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? null,
+    vapidPublicKey: parsed.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? null,
   };
 }
 
@@ -39,6 +43,7 @@ export function getPublicEnv(): PublicEnv {
   return parsePublicEnv({
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    NEXT_PUBLIC_VAPID_PUBLIC_KEY: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY,
   });
 }
 

@@ -3,8 +3,8 @@
 import { Bell, Flame } from "lucide-react";
 import type { ReactNode } from "react";
 import { Avatar } from "@/components/ui/Avatar";
-import { useAppState } from "@/state/AppStateProvider";
 import { useMe, useStreak } from "@/state/hooks";
+import { useNotificationsInbox } from "@/state/useNotifications";
 import { useUi } from "@/state/UiProvider";
 
 export function Wordmark() {
@@ -76,9 +76,9 @@ export function TopBar({
   readonly title?: string;
   readonly children?: ReactNode;
 }) {
-  const { state } = useAppState();
+  const inboxState = useNotificationsInbox();
   const { openSheet } = useUi();
-  const unread = state.notifications.filter((n) => !n.read).length;
+  const unread = inboxState.mode === "ready" ? inboxState.data.unreadCount : 0;
   return (
     <header className="sticky top-0 z-20 border-b border-hairline/60 bg-void/85 px-4 pb-3 pt-[max(env(safe-area-inset-top),14px)] backdrop-blur-xl">
       <div className="flex items-center justify-between gap-3">

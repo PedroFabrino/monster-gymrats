@@ -69,7 +69,12 @@ function sanitizeNotificationPath(rawUrl) {
 }
 
 function parsePushData(data) {
-  const fallback = { title: "Monster GymRats", body: "New Club activity", url: "/clubs" };
+  const fallback = {
+    title: "Monster GymRats",
+    body: "New Club activity",
+    url: "/clubs",
+    tag: undefined,
+  };
   try {
     const payload = data.json();
     if (payload === null || typeof payload !== "object") return fallback;
@@ -81,6 +86,7 @@ function parsePushData(data) {
       body:
         typeof payload.body === "string" && payload.body.length > 0 ? payload.body : fallback.body,
       url: sanitizeNotificationPath(payload.url),
+      tag: typeof payload.tag === "string" && payload.tag.length > 0 ? payload.tag : undefined,
     };
   } catch (error) {
     if (error instanceof SyntaxError) {
@@ -99,6 +105,7 @@ self.addEventListener("push", (event) => {
       body: note.body,
       icon: "/icon.svg",
       badge: "/icon.svg",
+      ...(note.tag === undefined ? {} : { tag: note.tag }),
       data: { url: note.url },
     }),
   );

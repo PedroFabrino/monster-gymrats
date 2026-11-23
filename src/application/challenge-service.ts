@@ -1,4 +1,3 @@
-import type { ZodError } from "zod";
 import {
   assembleChallengeDetailProjection,
   buildChallengeSlug,
@@ -11,7 +10,7 @@ import {
 } from "@/domain/challenge";
 import { idToken } from "@/domain/club";
 import type { Challenge, Club } from "@/types/domain";
-import { collectFieldErrors, NotFoundError, UnauthorizedError, ValidationError } from "./errors";
+import { NotFoundError, UnauthorizedError, ValidationError } from "./errors";
 import type {
   AuthSessionGateway,
   CatalogRepository,
@@ -19,36 +18,18 @@ import type {
   Clock,
   ClubRepository,
   IdGenerator,
+  NotificationDispatcher,
 } from "./ports";
+import { parseValidatedInput } from "./validation";
 
 export interface ChallengeServiceDeps {
   readonly auth: AuthSessionGateway;
   readonly challenges: ChallengeRepository;
   readonly clubs: ClubRepository;
   readonly catalog: CatalogRepository;
+  readonly notifications?: NotificationDispatcher;
   readonly clock: Clock;
   readonly ids: IdGenerator;
-}
-
-function parseInput<T>(
-  schema: {
-    readonly safeParse: (v: unknown) => {
-      readonly success: boolean;
-      readonly data?: T;
-      readonly error?: ZodError;
-    };
-  },
-  raw: unknown,
-  message: string,
-): T {
-  const parsed = schema.safeParse(raw);
-  if (!parsed.success || parsed.data === undefined) {
-    throw new ValidationError(
-      message,
-      parsed.error === undefined ? {} : collectFieldErrors(parsed.error),
-    );
-  }
-  return parsed.data;
 }
 
 function requireValidChallengeId(rawId: string): string {
@@ -59,8 +40,8 @@ function requireValidChallengeId(rawId: string): string {
   return parsed.data;
 }
 
-function resolveParticipantIds(input: {
-  readonly record: ChallengeRecord;
+/** Merges explicit Challenge participants and enrolled Club member lists into unique IDs. */
+export function resolveChallengeParticipantIds(input: {
   readonly explicitMemberIds: readonly string[];
   readonly enrolledClubs: readonly Club[];
 }): readonly string[] {
@@ -121,12 +102,40 @@ export class ChallengeService {
     return this.deps.challenges.listVisibleForMember(userId);
   }
 
+  private async notifyClubChallengeStarted(input: {
+    readonly challengeId: string;
+    readonly challengeName: string;
+    readonly clubId: string;
+    readonly actorId: string;
+  }): Promise<void> {
+    if (this.deps.notifications === undefined) return;
+    const club = await this.deps.clubs.findById(input.clubId);
+    if (club === null) return;
+    const members = await this.deps.clubs.listMembersByIds([input.actorId]);
+    await Promise.allSettled([
+      this.deps.notifications.dispatchEvent({
+        kind: "recap",
+        phase: "started",
+        actorId: input.actorId,
+        actorName: members[0]?.displayName ?? "Club admin",
+        challengeId: input.challengeId,
+        challengeName: input.challengeName,
+        clubId: club.id,
+        recipientIds: club.memberIds,
+      }),
+    ]);
+  }
+
   public async createChallenge(rawInput: unknown): Promise<Challenge> {
     const userId = await this.requireUserId();
-    const input = parseInput(CreateChallengeInputSchema, rawInput, "Invalid Challenge input");
+    const input = parseValidatedInput(
+      CreateChallengeInputSchema,
+      rawInput,
+      "Invalid Challenge input",
+    );
     await this.assertCanCreate(userId, input.scope, input.clubId);
     const id = buildChallengeSlug(input.name, input.scope, idToken(this.deps.ids.nextId()));
-    return this.deps.challenges.createChallenge({
+    const created = await this.deps.challenges.createChallenge({
       id,
       name: input.name,
       scope: input.scope,
@@ -138,6 +147,15 @@ export class ChallengeService {
       endsAt: input.endsAt,
       createdBy: userId,
     });
+    if (created.scope === "club" && created.clubId !== null) {
+      await this.notifyClubChallengeStarted({
+        challengeId: created.id,
+        challengeName: created.name,
+        clubId: created.clubId,
+        actorId: userId,
+      });
+    }
+    return created;
   }
 
   public async enrollInChallenge(
@@ -146,7 +164,11 @@ export class ChallengeService {
   ): Promise<ChallengeDetailView> {
     const userId = await this.requireUserId();
     const record = await this.requireVisibleChallenge(challengeId, userId);
-    const input = parseInput(EnrollChallengeInputSchema, rawInput, "Invalid enrollment input");
+    const input = parseValidatedInput(
+      EnrollChallengeInputSchema,
+      rawInput,
+      "Invalid enrollment input",
+    );
     if (input.clubId !== null) {
       await this.enrollClub({ record, clubId: input.clubId, userId, enrolled: input.enrolled });
     } else {
@@ -181,6 +203,14 @@ export class ChallengeService {
       enrolledBy: input.userId,
       enrolled: input.enrolled,
     });
+    if (input.enrolled) {
+      await this.notifyClubChallengeStarted({
+        challengeId: input.record.id,
+        challengeName: input.record.name,
+        clubId: club.id,
+        actorId: input.userId,
+      });
+    }
   }
 
   public async getChallengeDetail(challengeId: string): Promise<ChallengeDetailView> {
@@ -203,8 +233,7 @@ export class ChallengeService {
       enrolledClubIds.length === 0
         ? []
         : await this.deps.challenges.findClubsByIds(enrolledClubIds);
-    const participantIds = resolveParticipantIds({
-      record,
+    const participantIds = resolveChallengeParticipantIds({
       explicitMemberIds: explicitMembers,
       enrolledClubs,
     });

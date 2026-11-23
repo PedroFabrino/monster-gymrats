@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Camera, Crown, Link2, Plus, Settings, Sparkles } from "lucide-react";
+import { ArrowLeft, Camera, Crown, Link2, Plus, Settings, Share2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import type { Club } from "@/types/domain";
@@ -166,9 +166,11 @@ function ClubTabNav({
 
 function ClubHeaderActions({
   onCopy,
+  onWrapped,
   onSettings,
 }: {
   readonly onCopy: () => void;
+  readonly onWrapped: () => void;
   readonly onSettings: () => void;
 }) {
   return (
@@ -179,6 +181,14 @@ function ClubHeaderActions({
         className="press flex items-center gap-1.5 rounded-full border border-volt/40 bg-volt/10 px-3 py-1.5 text-xs font-semibold text-volt"
       >
         <Link2 className="h-3.5 w-3.5" /> Invite
+      </button>
+      <button
+        type="button"
+        aria-label="Club Wrapped Recap"
+        onClick={onWrapped}
+        className="press rounded-full bg-carbon p-2 text-ink-muted hover:text-volt"
+      >
+        <Share2 className="h-4 w-4" />
       </button>
       <button
         type="button"
@@ -217,10 +227,11 @@ interface ClubHeaderProps {
   readonly tab: ClubTab;
   readonly onTab: (tab: ClubTab) => void;
   readonly onCopy: () => void;
+  readonly onWrapped: () => void;
   readonly onSettings: () => void;
 }
 
-function ClubHeader({ club, tab, onTab, onCopy, onSettings }: ClubHeaderProps) {
+function ClubHeader({ club, tab, onTab, onCopy, onWrapped, onSettings }: ClubHeaderProps) {
   return (
     <header className="sticky top-0 z-20 border-b border-hairline/60 bg-void/90 pt-[max(env(safe-area-inset-top),12px)] backdrop-blur-xl">
       <div className="flex items-center gap-2.5 px-4">
@@ -232,7 +243,7 @@ function ClubHeader({ club, tab, onTab, onCopy, onSettings }: ClubHeaderProps) {
           <ArrowLeft className="h-4 w-4" />
         </Link>
         <ClubHeaderTitle club={club} />
-        <ClubHeaderActions onCopy={onCopy} onSettings={onSettings} />
+        <ClubHeaderActions onCopy={onCopy} onWrapped={onWrapped} onSettings={onSettings} />
       </div>
       <ClubTabNav tab={tab} onTab={onTab} />
     </header>
@@ -251,6 +262,7 @@ export function ClubView({ club }: { readonly club: Club }) {
         onCopy={() =>
           copyInvite(`${window.location.origin}${buildClubInvitePath(club.inviteCode)}`, showToast)
         }
+        onWrapped={() => openSheet({ kind: "wrapped", clubId: club.id, period: "month" })}
         onSettings={() => openSheet({ kind: "club_settings", clubId: club.id })}
       />
       {tab === "timeline" && <TimelineTab club={club} />}

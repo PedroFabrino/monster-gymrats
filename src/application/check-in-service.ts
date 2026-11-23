@@ -18,6 +18,7 @@ import type {
   GroupShare,
   StoredCheckIn,
 } from "@/types/domain";
+import { notifyClubCheckInShared } from "./check-in-notifications";
 import {
   assertEligibleChallenges,
   assertJoinedClubs,
@@ -39,6 +40,8 @@ import type {
   Clock,
   ClubRepository,
   IdGenerator,
+  MemberProfileRepository,
+  NotificationDispatcher,
   PhotoStorageGateway,
 } from "./ports";
 import { createProvisionalCatalogEntry } from "./provisional-flavor";
@@ -49,6 +52,8 @@ export interface CheckInServiceDeps {
   readonly checkIns: CheckInRepository;
   readonly clubs?: ClubRepository;
   readonly challenges?: ChallengeRepository;
+  readonly profiles?: MemberProfileRepository;
+  readonly notifications?: NotificationDispatcher;
   readonly photoStorage?: PhotoStorageGateway;
   readonly clock: Clock;
   readonly ids: IdGenerator;
@@ -209,10 +214,7 @@ export class CheckInService {
     };
   }
 
-  private async persistValidatedCheckIn(
-    opts: PersistValidatedCheckInInput,
-  ): Promise<CreateCheckInResult> {
-    const checkInId = this.deps.ids.nextId();
+  private async resolveFlavorForCheckIn(opts: PersistValidatedCheckInInput) {
     const existing =
       opts.data.flavorId === null ? null : await this.resolveExistingFlavor(opts.data.flavorId);
     if (existing === null && opts.data.flavorRequest === null) {
@@ -228,7 +230,14 @@ export class CheckInService {
       brand: existing?.brand ?? opts.data.brand,
       consumedAt: opts.consumedAt,
     });
-    const resolved = existing ?? (await this.createProvisionalFlavorEntry(opts.userId, opts.data));
+    return existing ?? this.createProvisionalFlavorEntry(opts.userId, opts.data);
+  }
+
+  private async persistValidatedCheckIn(
+    opts: PersistValidatedCheckInInput,
+  ): Promise<CreateCheckInResult> {
+    const checkInId = this.deps.ids.nextId();
+    const resolved = await this.resolveFlavorForCheckIn(opts);
     const photoPath = await this.uploadPhoto({
       memberId: opts.userId,
       checkInId,
@@ -244,6 +253,15 @@ export class CheckInService {
       clubIds: opts.clubIds,
       challengeIds: opts.challengeIds,
       userId: opts.userId,
+    });
+    await notifyClubCheckInShared({
+      notifications: this.deps.notifications,
+      clubs: this.deps.clubs,
+      profiles: this.deps.profiles,
+      checkInId: saved.id,
+      actorId: opts.userId,
+      flavorName: resolved.flavor.name,
+      clubIds: opts.clubIds,
     });
     return { checkIn: saved, flavorRequest: resolved.request, shares };
   }

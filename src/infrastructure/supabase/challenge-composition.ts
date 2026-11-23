@@ -6,6 +6,7 @@ import { SupabaseChallengeRepository } from "./challenge-repository";
 import { createSupabaseChallengeTableStore } from "./challenge-store";
 import { SupabaseClubRepository } from "./club-repository";
 import { createSupabaseClubTableStore } from "./club-store";
+import { createNotificationDispatcherForClient } from "./notification-composition";
 import { createSupabaseServerClient } from "./server-client";
 
 const SYSTEM_CLOCK: Clock = {
@@ -25,6 +26,7 @@ export async function createChallengeServiceFromRequest(): Promise<ChallengeServ
     challenges: new SupabaseChallengeRepository(createSupabaseChallengeTableStore(client)),
     clubs: new SupabaseClubRepository(createSupabaseClubTableStore(client)),
     catalog: new SupabaseCatalogRepository(createSupabaseCatalogTableStore(client)),
+    notifications: createNotificationDispatcherForClient(client),
     clock: SYSTEM_CLOCK,
     ids: CRYPTO_IDS,
   });
