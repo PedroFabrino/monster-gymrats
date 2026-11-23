@@ -7,6 +7,7 @@ import {
   type ClubChatMessage,
 } from "@/domain/timeline";
 import type { Comment, ReactionKind } from "@/types/domain";
+import { createClubDisputeStore, type ClubDisputeStore } from "./club-dispute-store";
 
 export interface TimelineRowResult {
   readonly data: unknown;
@@ -35,7 +36,7 @@ const CommentRowSchema = z.object({
   posted_at: z.string(),
 });
 
-export interface ClubTimelineTableStore {
+export interface ClubTimelineTableStore extends ClubDisputeStore {
   findSharedRow(checkInId: string, clubId: string): Promise<TimelineRowResult>;
   listMessageRows(clubId: string): Promise<TimelineRowResult>;
   insertMessageRow(message: ClubChatMessage): Promise<TimelineRowResult>;
@@ -142,6 +143,7 @@ export function createSupabaseClubTimelineTableStore(
     ...createClubFeedStore(client),
     ...createReactionStore(client),
     ...createCommentStore(client),
+    ...createClubDisputeStore(client),
   };
 }
 

@@ -2,10 +2,12 @@
 
 import { Heart, MessageCircle, Siren, Zap } from "lucide-react";
 import type { ReactNode } from "react";
+import { isDisputeActive } from "@/domain/disputes";
 import type { CheckIn, ReactionKind } from "@/types/domain";
 import { useAppState } from "@/state/AppStateProvider";
 import { useAuth } from "@/state/AuthProvider";
 import { activeMemberIdOrDemo } from "@/state/clubs-state";
+import { useNowIso } from "@/state/hooks";
 import { useUi } from "@/state/UiProvider";
 
 interface ReactionDef {
@@ -98,57 +100,75 @@ function DisputeButton({ onClick }: { readonly onClick: () => void }) {
   );
 }
 
-function canDisputeCheckIn(checkIn: CheckIn, activeId: string, configured: boolean): boolean {
-  return (
-    !configured &&
-    checkIn.memberId !== activeId &&
-    checkIn.status !== "voided" &&
-    checkIn.dispute?.status !== "open"
-  );
+/** Returns true when the active user can open a new Call BS Dispute on this Check-In. */
+export function canDisputeCheckIn(
+  checkIn: Pick<CheckIn, "memberId" | "status" | "dispute">,
+  input: {
+    readonly activeId: string;
+    readonly configured: boolean;
+    readonly clubId: string | null;
+    readonly nowIso: string;
+  },
+): boolean {
+  if (input.activeId === "" || (input.configured && input.clubId === null)) return false;
+  if (checkIn.memberId === input.activeId || checkIn.status === "voided") return false;
+  if (checkIn.dispute?.status === "cleared") return false;
+  return !isDisputeActive(checkIn.dispute, input.nowIso);
 }
 
 export interface ReactionBarProps {
   readonly checkIn: CheckIn;
   readonly clubId?: string | null;
+  readonly nowIsoOverride?: string | undefined;
   readonly onToggleReaction?: ((kind: ReactionKind) => void) | undefined;
   readonly onOpenComments?: (() => void) | undefined;
 }
 
-export function ReactionBar({
-  checkIn,
-  clubId = null,
-  onToggleReaction,
-  onOpenComments,
-}: ReactionBarProps) {
+function useReactionBarHandlers(props: ReactionBarProps) {
   const { dispatch } = useAppState();
   const auth = useAuth();
+  const nowIso = useNowIso();
   const { openSheet } = useUi();
+  const clubId = props.clubId ?? null;
   const activeId = activeMemberIdOrDemo({
     configured: auth.configured,
     authStatus: auth.status,
     userId: auth.user?.id ?? null,
   });
-  const canDispute = canDisputeCheckIn(checkIn, activeId, auth.configured);
-  const toggle = (kind: ReactionKind) =>
-    onToggleReaction?.(kind) ?? dispatch({ type: "toggle_reaction", checkInId: checkIn.id, kind });
-  const openComments = () =>
-    onOpenComments?.() ?? openSheet({ kind: "comments", checkInId: checkIn.id, clubId });
+  const canDispute = canDisputeCheckIn(props.checkIn, {
+    activeId,
+    configured: auth.configured,
+    clubId,
+    nowIso: props.nowIsoOverride ?? nowIso,
+  });
+  return {
+    activeId,
+    canDispute,
+    toggle: (kind: ReactionKind) =>
+      props.onToggleReaction?.(kind) ??
+      dispatch({ type: "toggle_reaction", checkInId: props.checkIn.id, kind }),
+    openComments: () =>
+      props.onOpenComments?.() ??
+      openSheet({ kind: "comments", checkInId: props.checkIn.id, clubId }),
+    openDispute: () => openSheet({ kind: "dispute", checkInId: props.checkIn.id, clubId }),
+  };
+}
 
+export function ReactionBar(props: ReactionBarProps) {
+  const handlers = useReactionBarHandlers(props);
   return (
     <div className="flex items-center gap-1.5">
       {REACTIONS.map((def) => (
         <ReactionChip
           key={def.kind}
           def={def}
-          on={checkIn.reactions[def.kind].includes(activeId)}
-          count={checkIn.reactions[def.kind].length}
-          onToggle={() => toggle(def.kind)}
+          on={props.checkIn.reactions[def.kind].includes(handlers.activeId)}
+          count={props.checkIn.reactions[def.kind].length}
+          onToggle={() => handlers.toggle(def.kind)}
         />
       ))}
-      <CommentCountButton count={checkIn.comments.length} onClick={openComments} />
-      {canDispute && (
-        <DisputeButton onClick={() => openSheet({ kind: "dispute", checkInId: checkIn.id })} />
-      )}
+      <CommentCountButton count={props.checkIn.comments.length} onClick={handlers.openComments} />
+      {handlers.canDispute && <DisputeButton onClick={handlers.openDispute} />}
     </div>
   );
 }

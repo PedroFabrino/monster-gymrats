@@ -16,6 +16,16 @@ const ReactionSummarySchema = z.object({
   siren: z.array(z.string()),
 });
 
+const DisputePayloadSchema = z.object({
+  id: z.string(),
+  raisedBy: z.string(),
+  reason: z.string(),
+  voterIds: z.array(z.string()),
+  votesNeeded: z.number().int().min(2),
+  expiresAt: z.string(),
+  status: z.enum(["open", "cleared", "voided"]),
+});
+
 const TimelineCheckInViewSchema = StoredCheckInResponseSchema.extend({
   photoUrl: z
     .string()
@@ -23,6 +33,7 @@ const TimelineCheckInViewSchema = StoredCheckInResponseSchema.extend({
     .transform((url) => pickSafeHttpUrl(url)),
   reactions: ReactionSummarySchema,
   comments: z.array(CommentPayloadSchema),
+  dispute: DisputePayloadSchema.nullable(),
 });
 
 const TimelineItemSchema = z.discriminatedUnion("kind", [
@@ -70,4 +81,9 @@ export const ToggleReactionSuccessSchema = z.object({
 
 export const AddCommentSuccessSchema = z.object({
   comment: CommentPayloadSchema,
+});
+
+export const DisputeMutationSuccessSchema = z.object({
+  dispute: DisputePayloadSchema,
+  checkInStatus: z.enum(["verified", "pending_flavor", "voided"]),
 });

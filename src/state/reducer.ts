@@ -185,6 +185,27 @@ function socialReducer(state: AppState, action: AppAction): AppState {
   }
 }
 
+function disputeReducer(state: AppState, action: AppAction): AppState {
+  switch (action.type) {
+    case "call_bs":
+      return callBs(state, {
+        checkInId: action.checkInId,
+        reason: action.reason,
+        clubId: action.clubId,
+      });
+    case "vote_dispute":
+      return voteDispute(state, action.checkInId);
+    case "resolve_dispute":
+      return settleDispute(state, action.checkInId, {
+        outcome: action.outcome,
+        ...(action.reason === undefined ? {} : { reason: action.reason }),
+        clubId: action.clubId,
+      });
+    default:
+      return socialReducer(state, action);
+  }
+}
+
 export function appReducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case "post_check_in":
@@ -197,13 +218,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         : addComment(state, action.checkInId, action.body.trim());
     case "send_chat":
       return action.body.trim() === "" ? state : sendChat(state, action.clubId, action.body.trim());
-    case "call_bs":
-      return callBs(state, action.checkInId, action.reason);
-    case "vote_dispute":
-      return voteDispute(state, action.checkInId);
-    case "resolve_dispute":
-      return settleDispute(state, action.checkInId, action.outcome);
     default:
-      return socialReducer(state, action);
+      return disputeReducer(state, action);
   }
 }

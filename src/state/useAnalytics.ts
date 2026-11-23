@@ -12,6 +12,7 @@ import {
 } from "./analytics-state";
 import { useAppState } from "./AppStateProvider";
 import { useAuth } from "./AuthProvider";
+import { useClubInvalidation } from "./ClubGatewayProvider";
 import { useGatewayFetch } from "./useGatewayFetch";
 
 /** Loads personal analytics when authenticated, returning explicit preview/loading/ready/error states. */
@@ -24,13 +25,14 @@ export function usePersonalAnalytics(query: {
   const { state } = useAppState();
   const auth = useAuth();
   const gateway = useAnalyticsGateway();
+  const { revision } = useClubInvalidation();
   const gate = resolvePersonalGate({
     authStatus: auth.status,
     configured: auth.configured,
     enabled: query.enabled !== false,
   });
   const tz = auth.profile?.timezone ?? "";
-  const requestKey = `${query.window}:${String(query.offBrand)}:${query.month ?? ""}:${state.seq}:${state.checkIns.length}:${tz}`;
+  const requestKey = `${query.window}:${String(query.offBrand)}:${query.month ?? ""}:${state.seq}:${state.checkIns.length}:${tz}:${revision}`;
   const fetchFn = useCallback(
     (signal: AbortSignal) =>
       gateway.getPersonalAnalytics(
@@ -62,12 +64,13 @@ export function useGlobalFlavorCounts(query: {
   const { state } = useAppState();
   const auth = useAuth();
   const gateway = useAnalyticsGateway();
+  const { revision } = useClubInvalidation();
   const gate = resolveGlobalGate({
     authStatus: auth.status,
     configured: auth.configured,
     enabled: query.enabled,
   });
-  const requestKey = `${query.window}:${String(query.offBrand)}:${state.seq}:${state.checkIns.length}`;
+  const requestKey = `${query.window}:${String(query.offBrand)}:${state.seq}:${state.checkIns.length}:${revision}`;
   const fetchFn = useCallback(
     (signal: AbortSignal) =>
       gateway.getGlobalFlavorCounts({ window: query.window, offBrand: query.offBrand }, signal),

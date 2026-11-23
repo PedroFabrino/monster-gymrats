@@ -121,6 +121,7 @@ describe("Club Timeline domain", () => {
       expect(firstItem.checkIn.photoUrl).toBe("https://cdn.example/ci-1.jpg");
       expect(firstItem.checkIn.reactions.bolt).toEqual(["u-2"]);
       expect(firstItem.checkIn.comments).toHaveLength(1);
+      expect(firstItem.checkIn.dispute).toBeNull();
     }
 
     const onlyCheckIns = filterClubTimelineItems(view.items, "check_ins");

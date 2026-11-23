@@ -1,12 +1,21 @@
 import { z } from "zod";
-import type { ClubTimelineRepository } from "@/application/ports";
+import { NotFoundError, UnauthorizedError, ValidationError } from "@/application/errors";
+import type {
+  ClubTimelineRepository,
+  DisputeMutationResult,
+  OpenDisputePortInput,
+  ResolveDisputePortInput,
+  VoteDisputePortInput,
+} from "@/application/ports";
 import {
   groupReactionsForCheckIn,
   type CheckInCommentRecord,
+  type CheckInDisputeRecord,
   type CheckInReactionRecord,
   type ClubChatMessage,
 } from "@/domain/timeline";
 import type { Comment, ReactionKind } from "@/types/domain";
+import { mapDisputeRows, mapDisputeRpcRow } from "./club-dispute-store";
 import {
   mapCommentRows,
   mapMessageRows,
@@ -20,6 +29,16 @@ import {
 function unwrap(result: TimelineRowResult, context: string): unknown {
   if (result.error !== null) throw new Error(`${context}: ${result.error.message}`);
   return result.data;
+}
+
+function unwrapDisputeMutation(result: TimelineRowResult, context: string): DisputeMutationResult {
+  if (result.error === null) return mapDisputeRpcRow(result.data);
+  if (result.error.code === "42501") throw new UnauthorizedError(result.error.message);
+  if (result.error.code === "P0002" || result.error.code === "22P02") {
+    throw new NotFoundError(result.error.message);
+  }
+  if (result.error.code === "22023") throw new ValidationError(result.error.message, {});
+  throw new Error(`${context}: ${result.error.message}`);
 }
 
 /** Supabase-backed repository for Club Timeline chat messages, reactions, and comments. */
@@ -90,5 +109,41 @@ export class SupabaseClubTimelineRepository implements ClubTimelineRepository {
   public async createComment(record: CheckInCommentRecord): Promise<Comment> {
     const data = unwrap(await this.store.insertCommentRow(record), "Failed to post comment");
     return mapSingleCommentRow(data);
+  }
+
+  public async listDisputesForCheckIns(
+    clubId: string,
+    checkInIds: readonly string[],
+  ): Promise<readonly CheckInDisputeRecord[]> {
+    if (checkInIds.length === 0) return [];
+    const disputesData = unwrap(
+      await this.store.listDisputeRows(clubId, checkInIds),
+      "Failed to load Check-In disputes",
+    );
+    const disputeIds = z
+      .array(z.object({ id: z.string() }))
+      .parse(disputesData)
+      .map((row) => row.id);
+    if (disputeIds.length === 0) return [];
+    const votesData = unwrap(
+      await this.store.listDisputeVoteRows(disputeIds),
+      "Failed to load Check-In dispute votes",
+    );
+    return mapDisputeRows(disputesData, votesData);
+  }
+
+  public async openDispute(input: OpenDisputePortInput): Promise<DisputeMutationResult> {
+    const res = await this.store.openDisputeRpc(input);
+    return unwrapDisputeMutation(res, "Failed to open Dispute");
+  }
+
+  public async voteDispute(input: VoteDisputePortInput): Promise<DisputeMutationResult> {
+    const res = await this.store.voteDisputeRpc(input);
+    return unwrapDisputeMutation(res, "Failed to vote on Dispute");
+  }
+
+  public async resolveDispute(input: ResolveDisputePortInput): Promise<DisputeMutationResult> {
+    const res = await this.store.resolveDisputeRpc(input);
+    return unwrapDisputeMutation(res, "Failed to resolve Dispute");
   }
 }

@@ -142,6 +142,41 @@ describe("appReducer", () => {
     expect(after).toBe(before - 1);
   });
 
+  it("supports admin instant void, blocks re-opening cleared Disputes, and allows admin void after clear", () => {
+    const instant = appReducer(initial, {
+      type: "resolve_dispute",
+      checkInId: "f-camila-rb",
+      outcome: "voided",
+      reason: "Confirmed shelf photo",
+    });
+    expect(instant.checkIns.find((c) => c.id === "f-camila-rb")?.status).toBe("voided");
+
+    const cleared = appReducer(initial, {
+      type: "resolve_dispute",
+      checkInId: "f-thiago-shelf",
+      outcome: "cleared",
+    });
+    expect(cleared.checkIns.find((c) => c.id === "f-thiago-shelf")?.dispute?.status).toBe(
+      "cleared",
+    );
+    const blockedReopen = appReducer(cleared, {
+      type: "call_bs",
+      checkInId: "f-thiago-shelf",
+      reason: "Reused Photo",
+    });
+    expect(blockedReopen.checkIns.find((c) => c.id === "f-thiago-shelf")?.dispute?.status).toBe(
+      "cleared",
+    );
+    const adminVoidAfterClear = appReducer(cleared, {
+      type: "resolve_dispute",
+      checkInId: "f-thiago-shelf",
+      outcome: "voided",
+    });
+    expect(adminVoidAfterClear.checkIns.find((c) => c.id === "f-thiago-shelf")?.status).toBe(
+      "voided",
+    );
+  });
+
   it("ignores blank chat messages and blank profile names", () => {
     expect(appReducer(initial, { type: "send_chat", clubId: "night-shift", body: "  " })).toBe(
       initial,

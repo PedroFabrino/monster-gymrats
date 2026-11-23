@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
+import { NotFoundError, UnauthorizedError, ValidationError } from "@/application/errors";
 import { SupabaseClubTimelineRepository } from "./club-timeline-repository";
 import type { ClubTimelineTableStore } from "./club-timeline-store";
+
+const SAMPLE_RPC_ROW = {
+  id: "d-1",
+  check_in_id: "ci-1",
+  raised_by: "u-2",
+  reason: "Store Shelf / Didn't Drink",
+  voter_ids: ["u-2"],
+  votes_needed: 2,
+  expires_at: "2026-11-20T20:00:00.000Z",
+  status: "open",
+  check_in_status: "verified",
+};
 
 function createFakeTimelineStore(
   overrides: Partial<ClubTimelineTableStore> = {},
@@ -54,6 +67,40 @@ function createFakeTimelineStore(
         body: r.body,
         posted_at: r.postedAt,
       },
+      error: null,
+    }),
+    listDisputeRows: async () => ({
+      data: [
+        {
+          id: "d-1",
+          check_in_id: "ci-1",
+          raised_by: "u-2",
+          reason: "Reused Photo",
+          votes_needed: 2,
+          expires_at: "2026-11-20T20:00:00.000Z",
+          status: "open",
+        },
+      ],
+      error: null,
+    }),
+    listDisputeVoteRows: async () => ({
+      data: [{ dispute_id: "d-1", voter_id: "u-2" }],
+      error: null,
+    }),
+    openDisputeRpc: async () => ({ data: [SAMPLE_RPC_ROW], error: null }),
+    voteDisputeRpc: async () => ({
+      data: [
+        {
+          ...SAMPLE_RPC_ROW,
+          voter_ids: ["u-2", "u-3"],
+          status: "voided",
+          check_in_status: "voided",
+        },
+      ],
+      error: null,
+    }),
+    resolveDisputeRpc: async () => ({
+      data: [{ ...SAMPLE_RPC_ROW, status: "cleared" }],
       error: null,
     }),
     ...overrides,
@@ -151,5 +198,78 @@ describe("SupabaseClubTimelineRepository", () => {
         postedAt: "2026-11-18T20:01:00.000Z",
       }),
     ).rejects.toThrow("Failed to post comment");
+  });
+
+  it("hydrates and mutates Disputes via RPCs and maps Postgres auth/validation codes", async () => {
+    const repo = new SupabaseClubTimelineRepository(createFakeTimelineStore());
+    expect(await repo.listDisputesForCheckIns("club-1", [])).toEqual([]);
+    const list = await repo.listDisputesForCheckIns("club-1", ["ci-1"]);
+    expect(list[0]).toMatchObject({ checkInId: "ci-1", voterIds: ["u-2"], status: "open" });
+
+    const emptyDisputesRepo = new SupabaseClubTimelineRepository(
+      createFakeTimelineStore({ listDisputeRows: async () => ({ data: [], error: null }) }),
+    );
+    expect(await emptyDisputesRepo.listDisputesForCheckIns("club-1", ["ci-1"])).toEqual([]);
+
+    expect(
+      await repo.openDispute({
+        id: "d-1",
+        clubId: "club-1",
+        checkInId: "ci-1",
+        raisedBy: "u-2",
+        reason: "Store Shelf / Didn't Drink",
+        votesNeeded: 2,
+        nowIso: "2026-11-18T20:00:00.000Z",
+        expiresAt: "2026-11-20T20:00:00.000Z",
+      }),
+    ).toMatchObject({ dispute: { status: "open" }, checkInStatus: "verified" });
+
+    expect(
+      await repo.voteDispute({
+        clubId: "club-1",
+        checkInId: "ci-1",
+        voterId: "u-3",
+        nowIso: "2026-11-18T21:00:00.000Z",
+      }),
+    ).toMatchObject({ dispute: { status: "voided" }, checkInStatus: "voided" });
+
+    expect(
+      await repo.resolveDispute({
+        id: "d-1",
+        clubId: "club-1",
+        checkInId: "ci-1",
+        adminId: "u-1",
+        outcome: "cleared",
+        votesNeeded: 2,
+        nowIso: "2026-11-18T21:00:00.000Z",
+        expiresAt: "2026-11-20T21:00:00.000Z",
+      }),
+    ).toMatchObject({ dispute: { status: "cleared" } });
+
+    const sampleOpen = {
+      id: "d-1",
+      clubId: "club-1",
+      checkInId: "ci-1",
+      raisedBy: "u-2",
+      reason: "Fake",
+      votesNeeded: 2,
+      nowIso: "2026-11-18T20:00:00.000Z",
+      expiresAt: "2026-11-20T20:00:00.000Z",
+    };
+    const errRepo = (code: string) =>
+      new SupabaseClubTimelineRepository(
+        createFakeTimelineStore({
+          openDisputeRpc: async () => ({ data: null, error: { code, message: "err" } }),
+        }),
+      );
+    await expect(errRepo("42501").openDispute(sampleOpen)).rejects.toBeInstanceOf(
+      UnauthorizedError,
+    );
+    await expect(errRepo("P0002").openDispute(sampleOpen)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(errRepo("22P02").openDispute(sampleOpen)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(errRepo("22023").openDispute(sampleOpen)).rejects.toBeInstanceOf(ValidationError);
+    await expect(errRepo("XX000").openDispute(sampleOpen)).rejects.toThrow(
+      "Failed to open Dispute",
+    );
   });
 });

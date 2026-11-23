@@ -4,6 +4,7 @@ import type {
   BrowserClubTimelineGateway,
   ClubChatMessageOutcome,
   ClubTimelineOutcome,
+  DisputeMutationOutcome,
   ToggleReactionOutcome,
 } from "@/application/ports";
 import { fetchJsonGet, fetchJsonRequest } from "@/infrastructure/http";
@@ -12,6 +13,7 @@ import {
   AddCommentSuccessSchema,
   ClubChatMessageSuccessSchema,
   ClubTimelineSuccessSchema,
+  DisputeMutationSuccessSchema,
   ToggleReactionSuccessSchema,
 } from "./club-timeline-api-schemas";
 import { createSupabaseBrowserClient } from "./supabase/browser-client";
@@ -96,6 +98,78 @@ async function addComment(
     : { ok: false, message: "Unexpected comment response" };
 }
 
+async function sendDisputeRequest(input: {
+  readonly url: string;
+  readonly method: "POST" | "PATCH";
+  readonly body: unknown;
+  readonly fallbackMessage: string;
+  readonly signal?: AbortSignal | undefined;
+}): Promise<DisputeMutationOutcome> {
+  const res = await fetchJsonRequest(input.url, {
+    method: input.method,
+    body: input.body,
+    fallbackMessage: input.fallbackMessage,
+    signal: input.signal,
+  });
+  if (!res.ok) return res;
+  const parsed = DisputeMutationSuccessSchema.safeParse(res.raw);
+  return parsed.success
+    ? { ok: true, dispute: parsed.data.dispute, checkInStatus: parsed.data.checkInStatus }
+    : { ok: false, message: "Unexpected Dispute response" };
+}
+
+function disputeEndpoint(clubId: string, checkInId: string): string {
+  return `/api/clubs/${encodeURIComponent(clubId)}/check-ins/${encodeURIComponent(checkInId)}/dispute`;
+}
+
+function openDispute(
+  input: { readonly clubId: string; readonly checkInId: string; readonly reason: string },
+  signal?: AbortSignal,
+): Promise<DisputeMutationOutcome> {
+  return sendDisputeRequest({
+    url: disputeEndpoint(input.clubId, input.checkInId),
+    method: "POST",
+    body: { reason: input.reason },
+    fallbackMessage: "Failed to open Dispute",
+    signal,
+  });
+}
+
+function voteDispute(
+  input: { readonly clubId: string; readonly checkInId: string },
+  signal?: AbortSignal,
+): Promise<DisputeMutationOutcome> {
+  return sendDisputeRequest({
+    url: disputeEndpoint(input.clubId, input.checkInId),
+    method: "PATCH",
+    body: { action: "vote" },
+    fallbackMessage: "Failed to vote on Dispute",
+    signal,
+  });
+}
+
+function resolveDispute(
+  input: {
+    readonly clubId: string;
+    readonly checkInId: string;
+    readonly outcome: "cleared" | "voided";
+    readonly reason?: string;
+  },
+  signal?: AbortSignal,
+): Promise<DisputeMutationOutcome> {
+  return sendDisputeRequest({
+    url: disputeEndpoint(input.clubId, input.checkInId),
+    method: "PATCH",
+    body: {
+      action: "resolve",
+      outcome: input.outcome,
+      ...(input.reason === undefined ? {} : { reason: input.reason }),
+    },
+    fallbackMessage: "Failed to resolve Dispute",
+    signal,
+  });
+}
+
 function subscribeClubRealtimeChannel(client: SupabaseClient, clubId: string, onEvent: () => void) {
   return client
     .channel(`club-timeline:${clubId}`)
@@ -123,6 +197,13 @@ function subscribeClubRealtimeChannel(client: SupabaseClient, clubId: string, on
       { event: "INSERT", schema: "public", table: "check_in_comments" },
       onEvent,
     )
+    .on("postgres_changes", { event: "*", schema: "public", table: "check_in_disputes" }, onEvent)
+    .on(
+      "postgres_changes",
+      { event: "INSERT", schema: "public", table: "check_in_dispute_votes" },
+      onEvent,
+    )
+    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "check_ins" }, onEvent)
     .subscribe();
 }
 
@@ -210,6 +291,9 @@ export function createBrowserClubTimelineGateway(
     sendChatMessage,
     toggleReaction,
     addComment,
+    openDispute,
+    voteDispute,
+    resolveDispute,
     subscribeClubTimeline: createRefCountedSubscriber(options),
   };
 }

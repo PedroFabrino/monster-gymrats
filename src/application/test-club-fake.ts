@@ -86,6 +86,21 @@ export class FakeClubRepository implements ClubRepository {
     return shares;
   }
 
+  public findCheckInById(checkInId: string): StoredCheckIn | null {
+    return this.deps.checkIns?.records.find((r) => r.id === checkInId) ?? null;
+  }
+
+  public markCheckInVoided(checkInId: string): StoredCheckIn | null {
+    const records = this.deps.checkIns?.records;
+    if (records === undefined) return null;
+    const idx = records.findIndex((r) => r.id === checkInId);
+    const existing = records[idx];
+    if (idx < 0 || existing === undefined) return null;
+    const updated: StoredCheckIn = { ...existing, status: "voided" };
+    records[idx] = updated;
+    return updated;
+  }
+
   public async listClubCheckIns(clubId: string): Promise<readonly StoredCheckIn[]> {
     if (this.deps.checkIns === undefined) return [];
     const ids = new Set(

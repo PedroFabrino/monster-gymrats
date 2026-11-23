@@ -2,7 +2,7 @@ import type { CheckIn, ReactionKind, TimelineItem } from "@/types/domain";
 import { FLAVORS } from "@/data/flavors";
 import { ME_ID } from "@/data/mock-data";
 import { isWithinRetroWindow } from "@/domain/check-in";
-import { openDispute, resolveDispute, voteOnDispute } from "@/domain/disputes";
+import { isDisputeActive, openDispute, resolveDispute, voteOnDispute } from "@/domain/disputes";
 import { addHours } from "@/domain/time";
 import type { AppState, ClubEvent, PostCheckInPayload } from "./app-state";
 import { checkInClubMemberCount } from "./selectors";
@@ -114,42 +114,104 @@ export function sendChat(state: AppState, clubId: string, body: string): AppStat
   return { ...state, nowIso, seq, events: [...state.events, { clubId, item }] };
 }
 
-export function callBs(state: AppState, checkInId: string, reason: string): AppState {
+function resolveTargetClubMembers(
+  state: AppState,
+  checkInId: string,
+  clubId?: string | null,
+): number {
+  const club =
+    clubId === undefined || clubId === null
+      ? undefined
+      : state.clubs.find((entry) => entry.id === clubId);
+  return club?.memberIds.length ?? checkInClubMemberCount(state, checkInId);
+}
+
+export function callBs(
+  state: AppState,
+  input: {
+    readonly checkInId: string;
+    readonly reason: string;
+    readonly clubId?: string | null | undefined;
+  },
+): AppState {
   const { nowIso, seq } = nextIds(state);
-  const activeMemberCount = checkInClubMemberCount(state, checkInId);
-  const next = mapCheckIn(state, checkInId, (c) =>
-    c.dispute?.status === "open"
-      ? c
-      : {
-          ...c,
-          dispute: openDispute({
-            id: `d-${seq}`,
-            raisedBy: ME_ID,
-            reason,
-            nowIso,
-            activeMemberCount,
-          }),
-        },
-  );
+  const activeMemberCount = resolveTargetClubMembers(state, input.checkInId, input.clubId);
+  const next = mapCheckIn(state, input.checkInId, (c) => {
+    if (
+      c.memberId === ME_ID ||
+      c.status === "voided" ||
+      c.dispute?.status === "cleared" ||
+      isDisputeActive(c.dispute, state.nowIso)
+    ) {
+      return c;
+    }
+    return {
+      ...c,
+      dispute: openDispute({
+        id: `d-${seq}`,
+        raisedBy: ME_ID,
+        reason: input.reason,
+        nowIso,
+        activeMemberCount,
+      }),
+    };
+  });
   return { ...next, nowIso, seq };
 }
 
 export function voteDispute(state: AppState, checkInId: string): AppState {
   return mapCheckIn(state, checkInId, (c) => {
-    if (c.dispute === null) return c;
+    if (c.dispute === null || c.memberId === ME_ID) return c;
     const dispute = voteOnDispute(c.dispute, ME_ID, state.nowIso);
     return { ...c, dispute, status: dispute.status === "voided" ? "voided" : c.status };
   });
 }
 
+function buildAdminVoidDispute(input: {
+  readonly existing: AppState["checkIns"][number]["dispute"];
+  readonly id: string;
+  readonly reason: string;
+  readonly nowIso: string;
+  readonly activeMemberCount: number;
+}) {
+  if (input.existing?.status === "open") return resolveDispute(input.existing, "voided");
+  return resolveDispute(
+    openDispute({
+      id: input.id,
+      raisedBy: ME_ID,
+      reason: input.reason,
+      nowIso: input.nowIso,
+      activeMemberCount: input.activeMemberCount,
+    }),
+    "voided",
+  );
+}
+
 export function settleDispute(
   state: AppState,
   checkInId: string,
-  outcome: "cleared" | "voided",
+  input: {
+    readonly outcome: "cleared" | "voided";
+    readonly reason?: string | undefined;
+    readonly clubId?: string | null | undefined;
+  },
 ): AppState {
-  return mapCheckIn(state, checkInId, (c) => {
-    if (c.dispute === null) return c;
-    const dispute = resolveDispute(c.dispute, outcome);
-    return { ...c, dispute, status: dispute.status === "voided" ? "voided" : c.status };
+  const { nowIso, seq } = nextIds(state);
+  const activeMemberCount = resolveTargetClubMembers(state, checkInId, input.clubId);
+  const next = mapCheckIn(state, checkInId, (c) => {
+    if (c.status === "voided") return c;
+    if (input.outcome === "cleared") {
+      if (c.dispute?.status !== "open") return c;
+      return { ...c, dispute: resolveDispute(c.dispute, "cleared") };
+    }
+    const dispute = buildAdminVoidDispute({
+      existing: c.dispute,
+      id: `d-${seq}`,
+      reason: input.reason ?? "Voided by Club admin",
+      nowIso,
+      activeMemberCount,
+    });
+    return { ...c, dispute, status: "voided" };
   });
+  return { ...next, nowIso, seq };
 }

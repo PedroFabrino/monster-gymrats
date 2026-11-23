@@ -25,6 +25,7 @@ const SAMPLE_VIEW: TimelineCheckInView = {
   photoUrl: "https://cdn.example.com/signed.jpg",
   reactions: { bolt: ["u-1"], heart: [], siren: [] },
   comments: [],
+  dispute: null,
 };
 
 describe("useClubTimeline pure state helpers", () => {

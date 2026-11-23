@@ -159,4 +159,76 @@ describe("createBrowserClubTimelineGateway", () => {
       message: "Unexpected server response format",
     });
   });
+
+  it("opens, votes on, and resolves Disputes via the Dispute API endpoints", async () => {
+    const gateway = createBrowserClubTimelineGateway({ realtimeClientFactory: () => null });
+    const openDispute = {
+      id: "d-1",
+      raisedBy: "u-2",
+      reason: "Store Shelf / Didn't Drink",
+      voterIds: ["u-2"],
+      votesNeeded: 2,
+      expiresAt: "2026-11-20T20:00:00.000Z",
+      status: "open",
+    };
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ dispute: openDispute, checkInStatus: "verified" }), {
+        status: 201,
+      }),
+    );
+    expect(
+      await gateway.openDispute({
+        clubId: "club-1",
+        checkInId: "ci-1",
+        reason: "Store Shelf / Didn't Drink",
+      }),
+    ).toEqual({ ok: true, dispute: openDispute, checkInStatus: "verified" });
+
+    const voidedDispute = { ...openDispute, voterIds: ["u-2", "u-3"], status: "voided" };
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ dispute: voidedDispute, checkInStatus: "voided" }), {
+        status: 200,
+      }),
+    );
+    expect(await gateway.voteDispute({ clubId: "club-1", checkInId: "ci-1" })).toEqual({
+      ok: true,
+      dispute: voidedDispute,
+      checkInStatus: "voided",
+    });
+
+    const clearedDispute = { ...openDispute, status: "cleared" };
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ dispute: clearedDispute, checkInStatus: "verified" }), {
+        status: 200,
+      }),
+    );
+    expect(
+      await gateway.resolveDispute({ clubId: "club-1", checkInId: "ci-1", outcome: "cleared" }),
+    ).toEqual({ ok: true, dispute: clearedDispute, checkInStatus: "verified" });
+
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Club admin required" } }),
+        {
+          status: 401,
+        },
+      ),
+    );
+    expect(
+      await gateway.resolveDispute({
+        clubId: "club-1",
+        checkInId: "ci-1",
+        outcome: "voided",
+        reason: "Store Shelf / Didn't Drink",
+      }),
+    ).toEqual({ ok: false, message: "Club admin required" });
+
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify({ invalid: true }), { status: 200 }));
+    expect(await gateway.voteDispute({ clubId: "club-1", checkInId: "ci-1" })).toEqual({
+      ok: false,
+      message: "Unexpected Dispute response",
+    });
+  });
 });

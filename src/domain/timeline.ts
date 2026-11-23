@@ -3,6 +3,7 @@ import type {
   BrandId,
   CheckInStatus,
   Comment,
+  Dispute,
   Flavor,
   Member,
   ReactionKind,
@@ -60,10 +61,15 @@ export interface CheckInCommentRecord {
   readonly postedAt: string;
 }
 
+export interface CheckInDisputeRecord extends Dispute {
+  readonly checkInId: string;
+}
+
 export interface TimelineCheckInView extends StoredCheckIn {
   readonly photoUrl: string | null;
   readonly reactions: Readonly<Record<ReactionKind, readonly string[]>>;
   readonly comments: readonly Comment[];
+  readonly dispute: Dispute | null;
 }
 
 export type ClubTimelineEventItem =
@@ -117,6 +123,7 @@ export interface AssembleClubTimelineInput {
   readonly messages: readonly ClubChatMessage[];
   readonly reactions: readonly CheckInReactionRecord[];
   readonly comments: readonly CheckInCommentRecord[];
+  readonly disputes?: readonly CheckInDisputeRecord[] | undefined;
   readonly signedPhotoUrls?: ReadonlyMap<string, string>;
 }
 
@@ -145,6 +152,28 @@ export function groupReactionsForCheckIn(
     else siren.add(r.memberId);
   }
   return { bolt: [...bolt], heart: [...heart], siren: [...siren] };
+}
+
+/** Strips checkInId from a storage-backed Dispute record to return the core domain Dispute. */
+export function toPlainDispute(record: CheckInDisputeRecord): Dispute {
+  return {
+    id: record.id,
+    raisedBy: record.raisedBy,
+    reason: record.reason,
+    voterIds: record.voterIds,
+    votesNeeded: record.votesNeeded,
+    expiresAt: record.expiresAt,
+    status: record.status,
+  };
+}
+
+/** Returns the Dispute attached to a Check-In without leaking storage wrapper fields. */
+export function findDisputeForCheckIn(
+  records: readonly CheckInDisputeRecord[] | undefined,
+  checkInId: string,
+): Dispute | null {
+  const match = records?.find((r) => r.checkInId === checkInId);
+  return match === undefined ? null : toPlainDispute(match);
 }
 
 /** Extracts and chronologically sorts comments belonging to a single Check-In. */
@@ -201,6 +230,7 @@ export function assembleClubTimeline(input: AssembleClubTimelineInput): ClubTime
       photoUrl: c.photoPath === null ? null : (input.signedPhotoUrls?.get(c.photoPath) ?? null),
       reactions: groupReactionsForCheckIn(input.reactions, c.id),
       comments: groupCommentsForCheckIn(input.comments, c.id),
+      dispute: findDisputeForCheckIn(input.disputes, c.id),
     },
   }));
   const chatItems: ClubTimelineEventItem[] = input.messages.map((m) => ({

@@ -4,14 +4,19 @@ import { useEffect, useMemo, useState } from "react";
 import type { ClubTimelineOutcome } from "@/application/ports";
 import type { ClubTimelineView, TimelineCheckInView } from "@/domain/timeline";
 import { pickSafeHttpUrl } from "@/domain/url";
-import type { CheckIn, Member, ReactionKind } from "@/types/domain";
+import type { CheckIn, Member } from "@/types/domain";
 import { resolvePersonalGate } from "./analytics-state";
 import { useAppState } from "./AppStateProvider";
 import { useAuth } from "./AuthProvider";
-import { useClubTimelineGateway, useClubTimelineInvalidation } from "./ClubGatewayProvider";
+import {
+  useChallengeInvalidation,
+  useClubInvalidation,
+  useClubTimelineGateway,
+  useClubTimelineInvalidation,
+} from "./ClubGatewayProvider";
 import { activeMemberId } from "./clubs-state";
 import { clubFeed, type FeedItem } from "./selectors";
-import { useUi } from "./UiProvider";
+export { useClubTimelineActions } from "./club-timeline-actions";
 
 export type DisplayTimelineItem =
   | {
@@ -64,7 +69,7 @@ export function toDisplayCheckIn(view: TimelineCheckInView): CheckIn {
     scene: "gym",
     reactions: view.reactions,
     comments: view.comments,
-    dispute: null,
+    dispute: view.dispute,
   };
 }
 
@@ -88,11 +93,17 @@ function mapPreviewItems(feed: readonly FeedItem[]): readonly DisplayTimelineIte
 function useLiveTimelineSubscription(shouldSubscribe: boolean, clubId: string | null) {
   const gateway = useClubTimelineGateway();
   const { timelineRevision, invalidateTimeline } = useClubTimelineInvalidation();
+  const { invalidateClubs } = useClubInvalidation();
+  const { invalidateChallenges } = useChallengeInvalidation();
 
   useEffect(() => {
     if (!shouldSubscribe || clubId === null) return undefined;
-    return gateway.subscribeClubTimeline(clubId, invalidateTimeline);
-  }, [shouldSubscribe, clubId, gateway, invalidateTimeline]);
+    return gateway.subscribeClubTimeline(clubId, () => {
+      invalidateTimeline();
+      invalidateClubs();
+      invalidateChallenges();
+    });
+  }, [shouldSubscribe, clubId, gateway, invalidateTimeline, invalidateClubs, invalidateChallenges]);
 
   return { gateway, timelineRevision };
 }
@@ -225,98 +236,4 @@ export function useClubTimeline(clubId: string | null): ClubTimelineState {
     liveNowIso,
     meId,
   });
-}
-
-async function runTimelineGatewayCall(
-  task: () => Promise<{ readonly ok: true } | { readonly ok: false; readonly message: string }>,
-  onDone: () => void,
-  onError: (message: string) => void,
-): Promise<string | null> {
-  try {
-    const res = await task();
-    if (!res.ok) {
-      onError(res.message);
-      return res.message;
-    }
-    onDone();
-    return null;
-  } catch {
-    onError("Network error updating Club Timeline");
-    return "Network error updating Club Timeline";
-  }
-}
-
-interface TimelineActionsDeps {
-  readonly clubId: string | null;
-  readonly configured: boolean;
-  readonly gateway: ReturnType<typeof useClubTimelineGateway>;
-  readonly dispatch: ReturnType<typeof useAppState>["dispatch"];
-  readonly invalidateTimeline: () => void;
-  readonly showToast: (msg: string) => void;
-}
-
-async function sendChatAction(deps: TimelineActionsDeps, raw: string): Promise<string | null> {
-  const body = raw.trim();
-  if (body === "" || deps.clubId === null) return null;
-  if (!deps.configured) {
-    deps.dispatch({ type: "send_chat", clubId: deps.clubId, body });
-    return null;
-  }
-  const cid = deps.clubId;
-  return runTimelineGatewayCall(
-    () => deps.gateway.sendChatMessage(cid, body),
-    deps.invalidateTimeline,
-    deps.showToast,
-  );
-}
-
-async function addCommentAction(
-  deps: TimelineActionsDeps,
-  checkInId: string,
-  raw: string,
-): Promise<string | null> {
-  const body = raw.trim();
-  if (body === "") return null;
-  if (!deps.configured) {
-    deps.dispatch({ type: "add_comment", checkInId, body });
-    return null;
-  }
-  if (deps.clubId === null) return "Club ID is required";
-  const cid = deps.clubId;
-  return runTimelineGatewayCall(
-    () => deps.gateway.addComment({ clubId: cid, checkInId, body }),
-    deps.invalidateTimeline,
-    deps.showToast,
-  );
-}
-
-/** Provides interactive chat, emoji reaction, and comment mutations for a Club Timeline. */
-export function useClubTimelineActions(clubId: string | null) {
-  const { dispatch } = useAppState();
-  const { configured } = useAuth();
-  const gateway = useClubTimelineGateway();
-  const { invalidateTimeline } = useClubTimelineInvalidation();
-  const { showToast } = useUi();
-  const deps: TimelineActionsDeps = {
-    clubId,
-    configured,
-    gateway,
-    dispatch,
-    invalidateTimeline,
-    showToast,
-  };
-  const toggleReaction = async (checkInId: string, kind: ReactionKind): Promise<void> => {
-    if (!configured) return dispatch({ type: "toggle_reaction", checkInId, kind });
-    if (clubId === null) return showToast("Club ID is required");
-    await runTimelineGatewayCall(
-      () => gateway.toggleReaction({ clubId, checkInId, kind }),
-      invalidateTimeline,
-      showToast,
-    );
-  };
-  return {
-    sendChat: (raw: string) => sendChatAction(deps, raw),
-    toggleReaction,
-    addComment: (checkInId: string, raw: string) => addCommentAction(deps, checkInId, raw),
-  };
 }

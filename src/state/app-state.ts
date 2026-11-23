@@ -57,12 +57,19 @@ export type AppAction =
   | { readonly type: "toggle_reaction"; readonly checkInId: string; readonly kind: ReactionKind }
   | { readonly type: "add_comment"; readonly checkInId: string; readonly body: string }
   | { readonly type: "send_chat"; readonly clubId: string; readonly body: string }
-  | { readonly type: "call_bs"; readonly checkInId: string; readonly reason: string }
+  | {
+      readonly type: "call_bs";
+      readonly checkInId: string;
+      readonly reason: string;
+      readonly clubId?: string | null;
+    }
   | { readonly type: "vote_dispute"; readonly checkInId: string }
   | {
       readonly type: "resolve_dispute";
       readonly checkInId: string;
       readonly outcome: "cleared" | "voided";
+      readonly reason?: string;
+      readonly clubId?: string | null;
     }
   | { readonly type: "update_profile"; readonly profile: ProfileUpdate }
   | { readonly type: "hydrate_profile"; readonly profile: Omit<Member, "id"> }

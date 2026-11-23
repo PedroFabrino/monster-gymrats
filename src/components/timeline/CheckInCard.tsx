@@ -119,6 +119,7 @@ export interface CheckInCardProps {
   readonly checkIn: CheckIn;
   readonly club: Club | null;
   readonly authorOverride?: Member | undefined;
+  readonly membersOverride?: ReadonlyMap<string, Member> | undefined;
   readonly nowIsoOverride?: string | undefined;
   readonly photoUrl?: string | null | undefined;
   readonly onToggleReaction?: ((kind: ReactionKind) => void) | undefined;
@@ -146,10 +147,18 @@ export function CheckInCard(props: CheckInCardProps) {
       <div className="flex flex-col gap-3 p-3">
         <CheckInBadges checkIn={checkIn} />
         {checkIn.caption !== "" && <p className="text-sm text-ink">{checkIn.caption}</p>}
-        {checkIn.dispute !== null && <DisputeCard checkIn={checkIn} club={club} />}
+        {checkIn.dispute !== null && (
+          <DisputeCard
+            checkIn={checkIn}
+            club={club}
+            membersById={props.membersOverride}
+            nowIsoOverride={props.nowIsoOverride}
+          />
+        )}
         <ReactionBar
           checkIn={checkIn}
           clubId={club?.id ?? null}
+          nowIsoOverride={props.nowIsoOverride}
           onToggleReaction={props.onToggleReaction}
           onOpenComments={props.onOpenComments}
         />

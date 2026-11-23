@@ -1,5 +1,13 @@
 import { z, type ZodError } from "zod";
 import {
+  DISPUTE_WINDOW_HOURS,
+  disputeQuorum,
+  OpenDisputeInputSchema,
+  PatchDisputeInputSchema,
+  ResolveDisputeInputSchema,
+} from "@/domain/disputes";
+import { addHours } from "@/domain/time";
+import {
   AddCheckInCommentInputSchema,
   assembleClubTimeline,
   SendClubChatInputSchema,
@@ -15,6 +23,7 @@ import type {
   Clock,
   ClubRepository,
   ClubTimelineRepository,
+  DisputeMutationResult,
   IdGenerator,
   PhotoStorageGateway,
 } from "./ports";
@@ -90,12 +99,12 @@ export class ClubTimelineService {
   private async requireSharedCheckIn(
     rawClubId: string,
     rawCheckInId: string,
-  ): Promise<{ readonly userId: string; readonly clubId: string; readonly checkInId: string }> {
+  ): Promise<{ readonly userId: string; readonly club: Club; readonly checkInId: string }> {
     const { userId, club } = await this.requireClubMember(rawClubId);
     const checkInId = validateResourceId(rawCheckInId, "checkInId");
     const shared = await this.deps.timeline.isCheckInSharedToClub(checkInId, club.id);
     if (!shared) throw new NotFoundError("Check-In was not found in this Club");
-    return { userId, clubId: club.id, checkInId };
+    return { userId, club, checkInId };
   }
 
   public async getClubTimeline(clubId: string): Promise<ClubTimelineView> {
@@ -107,9 +116,12 @@ export class ClubTimelineService {
       this.deps.timeline.listMessages(club.id),
     ]);
     const checkInIds = checkIns.map((c) => c.id);
-    const [reactions, comments, signedPhotoUrls] = await Promise.all([
+    const [reactions, comments, disputes, signedPhotoUrls] = await Promise.all([
       checkInIds.length === 0 ? [] : this.deps.timeline.listReactionsForCheckIns(checkInIds),
       checkInIds.length === 0 ? [] : this.deps.timeline.listCommentsForCheckIns(checkInIds),
+      checkInIds.length === 0
+        ? []
+        : this.deps.timeline.listDisputesForCheckIns(club.id, checkInIds),
       signCheckInPhotos(this.deps.photoStorage, checkIns),
     ]);
     return assembleClubTimeline({
@@ -120,6 +132,7 @@ export class ClubTimelineService {
       messages,
       reactions,
       comments,
+      disputes,
       signedPhotoUrls,
     });
   }
@@ -162,6 +175,78 @@ export class ClubTimelineService {
       memberId: userId,
       body: input.body,
       postedAt: this.deps.clock.nowIso(),
+    });
+  }
+
+  public async openDispute(
+    rawClubId: string,
+    rawCheckInId: string,
+    rawInput: unknown,
+  ): Promise<DisputeMutationResult> {
+    const { userId, club, checkInId } = await this.requireSharedCheckIn(rawClubId, rawCheckInId);
+    const input = parseInput(OpenDisputeInputSchema, rawInput, "Invalid dispute input");
+    const nowIso = this.deps.clock.nowIso();
+    return this.deps.timeline.openDispute({
+      id: this.deps.ids.nextId(),
+      clubId: club.id,
+      checkInId,
+      raisedBy: userId,
+      reason: input.reason,
+      votesNeeded: disputeQuorum(club.memberIds.length),
+      nowIso,
+      expiresAt: addHours(nowIso, DISPUTE_WINDOW_HOURS),
+    });
+  }
+
+  public async voteDispute(
+    rawClubId: string,
+    rawCheckInId: string,
+  ): Promise<DisputeMutationResult> {
+    const { userId, club, checkInId } = await this.requireSharedCheckIn(rawClubId, rawCheckInId);
+    return this.deps.timeline.voteDispute({
+      clubId: club.id,
+      checkInId,
+      voterId: userId,
+      nowIso: this.deps.clock.nowIso(),
+    });
+  }
+
+  public async resolveDispute(
+    rawClubId: string,
+    rawCheckInId: string,
+    rawInput: unknown,
+  ): Promise<DisputeMutationResult> {
+    const { userId, club, checkInId } = await this.requireSharedCheckIn(rawClubId, rawCheckInId);
+    if (!club.adminIds.includes(userId)) {
+      throw new UnauthorizedError("Only Club admins can resolve a Dispute");
+    }
+    const input = parseInput(ResolveDisputeInputSchema, rawInput, "Invalid dispute resolution");
+    const nowIso = this.deps.clock.nowIso();
+    const reason = input.outcome === "voided" ? input.reason : undefined;
+    return this.deps.timeline.resolveDispute({
+      id: this.deps.ids.nextId(),
+      clubId: club.id,
+      checkInId,
+      adminId: userId,
+      outcome: input.outcome,
+      ...(reason === undefined ? {} : { reason }),
+      votesNeeded: disputeQuorum(club.memberIds.length),
+      nowIso,
+      expiresAt: addHours(nowIso, DISPUTE_WINDOW_HOURS),
+    });
+  }
+
+  public async patchDispute(
+    rawClubId: string,
+    rawCheckInId: string,
+    rawInput: unknown,
+  ): Promise<DisputeMutationResult> {
+    const input = parseInput(PatchDisputeInputSchema, rawInput, "Invalid dispute action");
+    if (input.action === "vote") return this.voteDispute(rawClubId, rawCheckInId);
+    const reason = input.outcome === "voided" ? input.reason : undefined;
+    return this.resolveDispute(rawClubId, rawCheckInId, {
+      outcome: input.outcome,
+      ...(reason === undefined ? {} : { reason }),
     });
   }
 }

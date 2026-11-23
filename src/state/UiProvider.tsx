@@ -9,7 +9,7 @@ export type SheetRoute =
   | { readonly kind: "profile" }
   | { readonly kind: "wrapped" }
   | { readonly kind: "comments"; readonly checkInId: string; readonly clubId?: string | null }
-  | { readonly kind: "dispute"; readonly checkInId: string }
+  | { readonly kind: "dispute"; readonly checkInId: string; readonly clubId?: string | null }
   | { readonly kind: "challenge"; readonly challengeId: string }
   | { readonly kind: "create_challenge"; readonly clubId: string | null }
   | { readonly kind: "notifications" }

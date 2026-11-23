@@ -148,6 +148,7 @@ function FeedRow({ item, ctx }: { readonly item: DisplayTimelineItem; readonly c
         checkIn={item.checkIn}
         club={ctx.club}
         authorOverride={ctx.membersById.get(item.checkIn.memberId)}
+        membersOverride={ctx.membersById}
         nowIsoOverride={ctx.nowIso}
         photoUrl={item.photoUrl}
         onToggleReaction={(kind) => ctx.onToggleReaction(item.checkIn.id, kind)}
