@@ -106,12 +106,24 @@ const MONSTER_ROWS: readonly Row[] = [
   ["rehab-pink-lemonade", "Rehab Pink Lemonade", "Rehab", 160, 12, "#F9A8D4", 9100],
   ["rehab-orangeade", "Rehab Tea + Orangeade", "Rehab", 160, 12, "#FB923C", 7300],
   ["rehab-original", "Rehab (Original)", "Rehab", 160, 12, "#FACC15", 5200],
-  ["java-coffee-energy", "Java Coffee + Energy", "Java", 300, 34, "#78350F", 7800],
+  ["java-coffee-energy", "Java Coffee + Energy", "Java", 300, 34, "#57534E", 7800],
   ["java-lo-ball", "Java Lo-Ball", "Java", 300, 20, "#A16207", 4900],
   ["maxx-super-dry", "Monster Maxx Super Dry", "Original", 160, 0, "#CBD5E1", 4100],
 ];
 
 const SIZE_OVERRIDES: Readonly<Record<string, CanSizeMl>> = { "maxx-super-dry": 355 };
+
+const VISUAL_CUE_OVERRIDES: Readonly<Record<string, string>> = {
+  "absolutely-zero":
+    "'Absolutely Zero' wordmark on a Monster claw can; not the white Ultra Zero can",
+  "juice-khaos": "'Khaos' wordmark on a Juice Monster can; a different product from Juice Khaotic",
+  "rehab-original":
+    "plain 'Rehab' wordmark with no flavor sub-name; a different product from Rehab Tea + Lemonade",
+  "maxx-super-dry":
+    "slim 355ml Monster Maxx can with 'Super Dry' text; not the 500ml Nitro Super Dry",
+  "java-coffee-energy":
+    "generic 'Java Monster Coffee + Energy' label with no flavor sub-name; a different product from Java Mean Bean",
+};
 
 function volumeFor(id: string, series: FlavorSeries): CanSizeMl {
   return SIZE_OVERRIDES[id] ?? (series === "Nitro" ? 500 : 473);
@@ -133,7 +145,7 @@ function toFlavor(row: Row, brand: BrandId): Flavor {
     accent: SERIES_ACCENT[series],
     barcode,
     barcodes,
-    visualCues: `${name} (${color} primary body, ${SERIES_VISUAL_HINT[series]})`,
+    visualCues: `${name} (${color} primary body, ${VISUAL_CUE_OVERRIDES[id] ?? SERIES_VISUAL_HINT[series]})`,
     catalogStatus: "canonical",
     globalCount,
   };
