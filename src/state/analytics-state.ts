@@ -2,6 +2,10 @@ import type { Club } from "@/types/domain";
 import { HOME_CLUB_ID } from "@/data/mock-data";
 import type { GlobalFlavorCountsResponse, PersonalAnalyticsResponse } from "@/domain/analytics";
 import type { PersonalDexEntry } from "@/domain/dex";
+import {
+  isPreviewFallbackAllowed,
+  SERVICE_NOT_CONFIGURED_MESSAGE,
+} from "@/domain/preview-fallback";
 import type { AuthStatus } from "./AuthProvider";
 import type { DexCellView } from "./dex-selectors";
 
@@ -15,8 +19,16 @@ export type AnalyticsLoadState<T> =
 export type AnalyticsOutcome<T> =
   { readonly ok: true; readonly data: T } | { readonly ok: false; readonly message: string };
 
-type PersonalGate = "preview" | "fetch" | "unauthenticated" | "loading" | "auth_error";
-type GlobalGate = "preview" | "fetch" | "loading" | "disabled";
+type PersonalGate =
+  "preview" | "fetch" | "unauthenticated" | "loading" | "auth_error" | "unavailable";
+type GlobalGate = "preview" | "fetch" | "loading" | "disabled" | "unavailable";
+
+export { SERVICE_NOT_CONFIGURED_MESSAGE };
+
+/** Unconfigured clients preview seeded data outside production and fail closed in production. */
+function resolveUnconfiguredGate(): "preview" | "unavailable" {
+  return isPreviewFallbackAllowed(process.env.NODE_ENV) ? "preview" : "unavailable";
+}
 
 export function resolvePersonalGate(input: {
   readonly authStatus: AuthStatus;
@@ -24,7 +36,7 @@ export function resolvePersonalGate(input: {
   readonly enabled: boolean;
 }): PersonalGate {
   if (input.authStatus === "loading") return "loading";
-  if (!input.configured) return "preview";
+  if (!input.configured) return resolveUnconfiguredGate();
   if (input.authStatus === "error") return "auth_error";
   if (input.authStatus !== "authenticated") return "unauthenticated";
   return input.enabled ? "fetch" : "unauthenticated";
@@ -36,7 +48,7 @@ export function resolveGlobalGate(input: {
   readonly enabled: boolean;
 }): GlobalGate {
   if (input.authStatus === "loading") return "loading";
-  if (!input.configured) return "preview";
+  if (!input.configured) return resolveUnconfiguredGate();
   return input.enabled ? "fetch" : "disabled";
 }
 
@@ -58,6 +70,8 @@ export function materializeLoadState<T>(input: {
 }): AnalyticsLoadState<T> {
   if (input.gate === "preview") return { mode: "preview" };
   if (input.gate === "loading") return { mode: "loading" };
+  if (input.gate === "unavailable")
+    return { mode: "error", message: SERVICE_NOT_CONFIGURED_MESSAGE };
   if (input.gate === "auth_error") {
     return { mode: "error", message: input.authError ?? "Unable to verify session" };
   }
@@ -89,7 +103,9 @@ export function resolveDetailClub(input: {
   readonly clubId: string | null;
   readonly clubs: readonly Club[];
 }): Club | undefined {
-  const effectiveClubId = input.configured ? input.clubId : (input.clubId ?? HOME_CLUB_ID);
+  const previewAllowed = isPreviewFallbackAllowed(process.env.NODE_ENV);
+  const effectiveClubId =
+    input.configured || !previewAllowed ? input.clubId : (input.clubId ?? HOME_CLUB_ID);
   if (effectiveClubId === null) return undefined;
   return input.clubs.find((c) => c.id === effectiveClubId);
 }

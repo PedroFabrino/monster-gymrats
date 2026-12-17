@@ -1,4 +1,5 @@
 import {
+  ConfigurationError,
   DuplicatePhotoError,
   NotFoundError,
   RetroactiveWindowError,
@@ -7,6 +8,7 @@ import {
   VisionGatewayError,
   type FieldErrorMap,
 } from "@/application/errors";
+import { logError } from "@/infrastructure/logger";
 
 export function pickQueryParams(
   requestUrl: string,
@@ -113,4 +115,21 @@ export function mapDomainError(error: unknown, fallbackMessage: string): Respons
     return jsonError({ status: 502, code: error.code, message: error.message });
   }
   return jsonError({ status: 500, code: "INTERNAL_ERROR", message: fallbackMessage });
+}
+
+/** Runs a route body, turning production ConfigurationError into a structured 503. */
+export async function guardConfiguration(run: () => Promise<Response>): Promise<Response> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof ConfigurationError) {
+      logError("configuration_error", { code: error.code, message: error.message });
+      return jsonError({
+        status: 503,
+        code: error.code,
+        message: "Service is temporarily unavailable",
+      });
+    }
+    throw error;
+  }
 }

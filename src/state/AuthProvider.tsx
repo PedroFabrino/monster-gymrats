@@ -16,7 +16,9 @@ import type {
   SessionLoadResult,
 } from "@/application/ports";
 import type { AuthUser, OAuthProvider } from "@/domain/auth";
+import { isPreviewFallbackAllowed } from "@/domain/preview-fallback";
 import { ProfileInputSchema } from "@/domain/profile";
+import { ServiceUnavailable } from "@/components/ServiceUnavailable";
 import { createBrowserAuthGateway } from "@/infrastructure/supabase/browser-auth-gateway";
 import type { Member } from "@/types/domain";
 import { useAppState } from "./AppStateProvider";
@@ -60,6 +62,11 @@ const INITIAL_SESSION: SessionSnapshot = {
 };
 
 const AuthContext = createContext<AuthStore | null>(null);
+
+/** True when an unconfigured client must fail closed instead of showing preview data. */
+export function shouldBlockUnconfigured(status: AuthStatus, nodeEnv: string | undefined): boolean {
+  return status === "unconfigured" && !isPreviewFallbackAllowed(nodeEnv);
+}
 
 function mapLoadResult(result: SessionLoadResult): SessionSnapshot {
   if (result.kind === "unconfigured") {
@@ -208,7 +215,12 @@ export function AuthProvider({
     [activeGateway, lifecycle.refreshSession, lifecycle.session, saveProfile, signOut],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  const blocked = shouldBlockUnconfigured(lifecycle.session.status, process.env.NODE_ENV);
+  return (
+    <AuthContext.Provider value={value}>
+      {blocked ? <ServiceUnavailable /> : children}
+    </AuthContext.Provider>
+  );
 }
 
 /** Reads the current AuthStore inside AuthProvider. */

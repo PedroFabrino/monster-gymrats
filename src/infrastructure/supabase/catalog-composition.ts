@@ -1,6 +1,7 @@
 import { CatalogService } from "@/application/catalog-service";
 import { CheckInService } from "@/application/check-in-service";
 import type { Clock, IdGenerator, VisionGateway } from "@/application/ports";
+import { assertPreviewFallbackAllowed } from "@/infrastructure/preview-fallback";
 import { getServerEnv } from "@/infrastructure/server-env";
 import { OpenAiVisionGateway } from "@/infrastructure/vision/openai-vision-gateway";
 import { SupabaseAuthSessionGateway } from "./auth-session-gateway";
@@ -37,43 +38,47 @@ function createVisionGateway(): VisionGateway {
   });
 }
 
+type SupabaseClient = NonNullable<Awaited<ReturnType<typeof createSupabaseServerClient>>>;
+
+function buildSupabaseCatalogService(client: SupabaseClient): CatalogService {
+  return new CatalogService({
+    auth: new SupabaseAuthSessionGateway(client),
+    catalog: new SupabaseCatalogRepository(createSupabaseCatalogTableStore(client)),
+    checkIns: new SupabaseCheckInRepository(createSupabaseCheckInTableStore(client)),
+    vision: createVisionGateway(),
+    clock: SYSTEM_CLOCK,
+    ids: CRYPTO_IDS,
+  });
+}
+
 /** Builds a CatalogService for public reads / identification, falling back to seeded catalog. */
 export async function createPublicCatalogService(): Promise<{
   readonly service: CatalogService;
   readonly configured: boolean;
 }> {
   const client = await createSupabaseServerClient();
-  const vision = createVisionGateway();
   if (client === null) {
+    assertPreviewFallbackAllowed(process.env.NODE_ENV, "Catalog");
     return {
       configured: false,
       service: new CatalogService({
         auth: { getCurrentUser: async () => null },
         catalog: new SeededCatalogRepository(),
         checkIns: new EmptyCheckInRepository(),
-        vision,
+        vision: createVisionGateway(),
         clock: SYSTEM_CLOCK,
         ids: CRYPTO_IDS,
       }),
     };
   }
-  return {
-    configured: true,
-    service: new CatalogService({
-      auth: new SupabaseAuthSessionGateway(client),
-      catalog: new SupabaseCatalogRepository(createSupabaseCatalogTableStore(client)),
-      checkIns: new SupabaseCheckInRepository(createSupabaseCheckInTableStore(client)),
-      vision,
-      clock: SYSTEM_CLOCK,
-      ids: CRYPTO_IDS,
-    }),
-  };
+  return { configured: true, service: buildSupabaseCatalogService(client) };
 }
 
 /** Builds an authenticated-capable CatalogService, or null when Supabase env is unconfigured. */
 export async function createCatalogServiceFromRequest(): Promise<CatalogService | null> {
-  const { configured, service } = await createPublicCatalogService();
-  return configured ? service : null;
+  const client = await createSupabaseServerClient();
+  if (client === null) return null;
+  return buildSupabaseCatalogService(client);
 }
 
 /** Builds a request-scoped CheckInService, or null when Supabase env is unconfigured. */

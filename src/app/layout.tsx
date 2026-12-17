@@ -14,7 +14,13 @@ export const metadata: Metadata = {
   title: "Monster GymRats",
   description: "Check in every can, collect every Flavor, and out-drink your Club.",
   manifest: "/manifest.webmanifest",
-  icons: { icon: "/icon.svg", apple: "/icon.svg" },
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icons/icon-192.png", sizes: "192x192" },
+    ],
+    apple: [{ url: "/icons/apple-touch-icon.png", sizes: "180x180" }],
+  },
   appleWebApp: { capable: true, title: "Monster Rats", statusBarStyle: "black-translucent" },
 };
 

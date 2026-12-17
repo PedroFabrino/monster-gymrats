@@ -5,7 +5,7 @@ import type { ClubTimelineOutcome } from "@/application/ports";
 import type { ClubTimelineView, TimelineCheckInView } from "@/domain/timeline";
 import { pickSafeHttpUrl } from "@/domain/url";
 import type { CheckIn, Member } from "@/types/domain";
-import { resolvePersonalGate } from "./analytics-state";
+import { resolvePersonalGate, SERVICE_NOT_CONFIGURED_MESSAGE } from "./analytics-state";
 import { useAppState } from "./AppStateProvider";
 import { useAuth } from "./AuthProvider";
 import {
@@ -165,6 +165,9 @@ export function resolveLiveOutcomeState(input: {
   readonly meId: string;
 }): ClubTimelineState {
   const meta = { nowIso: input.liveNowIso, meId: input.meId };
+  if (input.gate === "unavailable") {
+    return blankTimelineState("error", SERVICE_NOT_CONFIGURED_MESSAGE, meta);
+  }
   if (input.gate === "auth_error" || input.gate === "unauthenticated") {
     return blankTimelineState(
       "error",

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TimelineCheckInView } from "@/domain/timeline";
+import { SERVICE_NOT_CONFIGURED_MESSAGE } from "@/domain/preview-fallback";
 import { resolveLiveOutcomeState, toDisplayCheckIn } from "./useClubTimeline";
 
 const SAMPLE_VIEW: TimelineCheckInView = {
@@ -36,6 +37,20 @@ describe("useClubTimeline pure state helpers", () => {
       exifCapturedAt: "2026-11-18T19:50:00.000Z",
       reactions: { bolt: ["u-1"], heart: [], siren: [] },
     });
+  });
+
+  it("fails closed with the not-configured message when the gate is unavailable", () => {
+    const state = resolveLiveOutcomeState({
+      gate: "unavailable",
+      authError: null,
+      baseKey: "k",
+      settled: null,
+      liveNowIso: "2026-01-01T00:00:00.000Z",
+      meId: "m",
+    });
+    expect(state.mode).toBe("error");
+    expect(state.error).toBe(SERVICE_NOT_CONFIGURED_MESSAGE);
+    expect(state.items).toEqual([]);
   });
 
   it("maps live loading, unauthenticated, error, and ready states without mixing preview state", () => {

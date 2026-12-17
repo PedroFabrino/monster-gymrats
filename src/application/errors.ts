@@ -88,3 +88,13 @@ export class VisionGatewayError extends Error {
     this.name = "VisionGatewayError";
   }
 }
+
+/** Error raised when required runtime configuration (e.g. Supabase env) is missing in production. */
+export class ConfigurationError extends Error {
+  public readonly code = "CONFIGURATION_ERROR";
+
+  public constructor(message = "Service is not configured") {
+    super(message);
+    this.name = "ConfigurationError";
+  }
+}

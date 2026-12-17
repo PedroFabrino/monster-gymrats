@@ -1,5 +1,10 @@
-const CACHE_NAME = "monster-gymrats-v1";
-const APP_SHELL_URLS = ["/manifest.webmanifest", "/icon.svg"];
+const CACHE_NAME = "monster-gymrats-v2";
+const APP_SHELL_URLS = [
+  "/manifest.webmanifest",
+  "/icon.svg",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -103,8 +108,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(note.title, {
       body: note.body,
-      icon: "/icon.svg",
-      badge: "/icon.svg",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
       ...(note.tag === undefined ? {} : { tag: note.tag }),
       data: { url: note.url },
     }),

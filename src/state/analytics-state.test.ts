@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GlobalFlavorCountsResponse, PersonalAnalyticsResponse } from "@/domain/analytics";
 import { createInitialState } from "./app-state";
 import {
@@ -152,5 +152,32 @@ describe("analytics live-vs-preview state guards", () => {
     expect(mine.size).toBeGreaterThan(0);
     expect(mine.has("redbull-original")).toBe(false);
     expect(club.has("redbull-original")).toBe(false);
+  });
+});
+
+describe("unconfigured client gates by environment", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("previews seeded data outside production", () => {
+    vi.stubEnv("NODE_ENV", "development");
+    const input = { authStatus: "unconfigured", configured: false, enabled: true } as const;
+    expect(resolvePersonalGate(input)).toBe("preview");
+    expect(resolveGlobalGate(input)).toBe("preview");
+  });
+
+  it("fails closed with an error state in production", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const input = { authStatus: "unconfigured", configured: false, enabled: true } as const;
+    const gate = resolvePersonalGate(input);
+    expect(gate).toBe("unavailable");
+    expect(resolveGlobalGate(input)).toBe("unavailable");
+    expect(materializeLoadState({ gate, authError: null, requestKey: "k", settled: null })).toEqual(
+      { mode: "error", message: "Service is not configured" },
+    );
+    expect(
+      resolveDetailClub({ configured: false, clubId: null, clubs: INITIAL_STATE.clubs }),
+    ).toBeUndefined();
   });
 });

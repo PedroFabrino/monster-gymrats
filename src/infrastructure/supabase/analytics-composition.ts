@@ -1,5 +1,6 @@
 import { AnalyticsService } from "@/application/analytics-service";
 import type { Clock } from "@/application/ports";
+import { assertPreviewFallbackAllowed } from "@/infrastructure/preview-fallback";
 import { SupabaseAuthSessionGateway } from "./auth-session-gateway";
 import { createSupabaseCatalogTableStore, SupabaseCatalogRepository } from "./catalog-repository";
 import { createSupabaseCheckInTableStore, SupabaseCheckInRepository } from "./check-in-repository";
@@ -31,6 +32,7 @@ export async function createPersonalAnalyticsServiceFromRequest(): Promise<Analy
 export async function createPublicAnalyticsService(): Promise<AnalyticsService> {
   const service = await createPersonalAnalyticsServiceFromRequest();
   if (service !== null) return service;
+  assertPreviewFallbackAllowed(process.env.NODE_ENV, "Global analytics");
   return new AnalyticsService({
     auth: { getCurrentUser: async () => null },
     profiles: { findById: async () => null, upsert: async (m) => m },

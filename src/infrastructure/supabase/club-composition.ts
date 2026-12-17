@@ -1,5 +1,6 @@
 import { ClubService } from "@/application/club-service";
 import type { Clock, IdGenerator } from "@/application/ports";
+import { assertPreviewFallbackAllowed } from "@/infrastructure/preview-fallback";
 import { SupabaseAuthSessionGateway } from "./auth-session-gateway";
 import { createSupabaseCatalogTableStore, SupabaseCatalogRepository } from "./catalog-repository";
 import { createSupabaseClubTableStore } from "./club-store";
@@ -33,6 +34,7 @@ export async function createClubServiceFromRequest(): Promise<ClubService | null
 export async function createPublicClubService(): Promise<ClubService> {
   const authed = await createClubServiceFromRequest();
   if (authed !== null) return authed;
+  assertPreviewFallbackAllowed(process.env.NODE_ENV, "Club invites");
   return new ClubService({
     auth: { getCurrentUser: async () => null },
     clubs: new SeededClubRepository(),
