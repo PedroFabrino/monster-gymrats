@@ -42,6 +42,21 @@ function resetProfile(state: AppState): AppState {
   };
 }
 
+function clearSeedWorld(state: AppState): AppState {
+  return {
+    ...state,
+    members: state.members.filter((m) => m.id === ME_ID),
+    clubs: [],
+    challenges: [],
+    checkIns: [],
+    baselineIds: new Set<string>(),
+    shares: [],
+    events: [],
+    flavorRequests: [],
+    notifications: [],
+  };
+}
+
 function createClub(
   state: AppState,
   action: {
@@ -137,6 +152,8 @@ function profileReducer(state: AppState, action: AppAction): AppState {
       return hydrateProfile(state, action.profile);
     case "reset_profile":
       return resetProfile(state);
+    case "clear_seed_world":
+      return clearSeedWorld(state);
     default:
       return state;
   }

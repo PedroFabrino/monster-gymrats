@@ -3,6 +3,7 @@
 import { Bell, Flame } from "lucide-react";
 import type { ReactNode } from "react";
 import { Avatar } from "@/components/ui/Avatar";
+import { useAuth } from "@/state/AuthProvider";
 import { useMe, useStreak } from "@/state/hooks";
 import { useNotificationsInbox } from "@/state/useNotifications";
 import { useUi } from "@/state/UiProvider";
@@ -26,8 +27,11 @@ export function Wordmark() {
   );
 }
 
+/** Preview-only: live mode has no shared streak source yet, so the pill is hidden there. */
 export function StreakPill() {
   const { current } = useStreak();
+  const auth = useAuth();
+  if (auth.configured) return null;
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-volt/30 bg-volt/10 px-2.5 py-1 text-volt">
       <Flame className="h-4 w-4 fill-volt/40" />

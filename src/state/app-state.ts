@@ -74,6 +74,7 @@ export type AppAction =
   | { readonly type: "update_profile"; readonly profile: ProfileUpdate }
   | { readonly type: "hydrate_profile"; readonly profile: Omit<Member, "id"> }
   | { readonly type: "reset_profile" }
+  | { readonly type: "clear_seed_world" }
   | { readonly type: "create_challenge"; readonly challenge: Omit<Challenge, "id"> }
   | { readonly type: "toggle_join_challenge"; readonly challengeId: string }
   | {

@@ -21,3 +21,5 @@ vitest.config.cts.timestamp-*.mjs
 
 # Supabase CLI local state
 supabase/.temp/
+.vercel
+.env*

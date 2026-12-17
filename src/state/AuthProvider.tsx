@@ -22,7 +22,7 @@ import { ServiceUnavailable } from "@/components/ServiceUnavailable";
 import { createBrowserAuthGateway } from "@/infrastructure/supabase/browser-auth-gateway";
 import type { Member } from "@/types/domain";
 import { useAppState } from "./AppStateProvider";
-import type { ProfileUpdate } from "./app-state";
+import type { AppAction, ProfileUpdate } from "./app-state";
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated" | "unconfigured" | "error";
 
@@ -84,12 +84,8 @@ function mapLoadResult(result: SessionLoadResult): SessionSnapshot {
   };
 }
 
-function hydrateIfPresent(
-  profile: Member | null,
-  dispatch: ReturnType<typeof useAppState>["dispatch"],
-): void {
-  if (profile === null) return;
-  dispatch({
+function hydrateAction(profile: Member): AppAction {
+  return {
     type: "hydrate_profile",
     profile: {
       displayName: profile.displayName,
@@ -99,7 +95,14 @@ function hydrateIfPresent(
       timezone: profile.timezone,
       signatureFlavorId: profile.signatureFlavorId,
     },
-  });
+  };
+}
+
+/** Reducer actions that sync app state with a loaded session: clear seed data once configured, then hydrate the profile. */
+export function sessionSyncActions(result: SessionLoadResult): readonly AppAction[] {
+  const next = mapLoadResult(result);
+  const clear: readonly AppAction[] = next.configured ? [{ type: "clear_seed_world" }] : [];
+  return next.profile === null ? clear : [...clear, hydrateAction(next.profile)];
 }
 
 function validateProfileDraft(input: ProfileUpdate): SaveProfileOutcome {
@@ -118,7 +121,7 @@ function useSessionLifecycle(gateway: BrowserAuthGateway) {
     (result: SessionLoadResult) => {
       const next = mapLoadResult(result);
       setSession(next);
-      hydrateIfPresent(next.profile, dispatch);
+      for (const action of sessionSyncActions(result)) dispatch(action);
     },
     [dispatch],
   );
@@ -172,7 +175,7 @@ function useSaveProfileAction(
       }
       const result = await gateway.saveProfile(sanitized);
       if (result.ok && result.profile !== null) {
-        hydrateIfPresent(result.profile, dispatch);
+        dispatch(hydrateAction(result.profile));
         setSession((prev) => ({ ...prev, profile: result.profile }));
       }
       return result;

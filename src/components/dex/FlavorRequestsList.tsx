@@ -101,6 +101,9 @@ export function FlavorRequestsList() {
         Spotted a flavor the catalog is missing? Requests are reviewed, then merged into
         everyone&apos;s Flavor Dex. Pending Check-Ins upgrade automatically.
       </p>
+      {requests.length === 0 && (
+        <p className="py-6 text-center text-sm text-ink-muted">No flavor requests yet.</p>
+      )}
       {requests.map((r) => (
         <RequestRow
           key={r.id}

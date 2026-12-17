@@ -4,8 +4,10 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { InstallPromptBanner } from "@/components/onboarding/InstallPromptBanner";
 import { PwaRuntime } from "@/components/pwa/PwaRuntime";
+import { isPublicPath, resolveAuthRedirect, shouldShowAuthSplash } from "@/domain/auth-redirect";
 import { useAuth } from "@/state/AuthProvider";
 import { useUi } from "@/state/UiProvider";
+import { AuthSplash } from "./AuthSplash";
 import { BottomNav } from "./BottomNav";
 import { DesktopPanel } from "./DesktopPanel";
 import { SheetHost } from "./SheetHost";
@@ -29,22 +31,39 @@ function Toaster() {
 function ProfileOnboardingGate({ pathname }: { readonly pathname: string }) {
   const auth = useAuth();
   const router = useRouter();
-  const isOnboardingRoute = pathname.startsWith("/join") || pathname.startsWith("/auth");
+  const isPublicRoute = isPublicPath(pathname);
 
   useEffect(() => {
-    if (isOnboardingRoute) return;
-    if (auth.status === "authenticated" && auth.profile === null) {
-      router.replace(`/auth?next=${encodeURIComponent(pathname)}`);
+    if (isPublicRoute) return;
+    const needsProfile = auth.status === "authenticated" && auth.profile === null;
+    if (needsProfile || auth.status === "unauthenticated") {
+      const search = window.location.search;
+      router.replace(resolveAuthRedirect({ pathname, search, signedIn: false }) ?? "/auth");
     }
-  }, [auth.profile, auth.status, isOnboardingRoute, pathname, router]);
+  }, [auth.profile, auth.status, isPublicRoute, pathname, router]);
 
   return null;
 }
 
+function useShellMode(pathname: string) {
+  const auth = useAuth();
+  const showPrototypeChrome = process.env.NODE_ENV !== "production";
+  const [framed, setFramed] = useState(showPrototypeChrome);
+  const splash = shouldShowAuthSplash({
+    status: auth.status,
+    hasProfile: auth.profile !== null,
+    pathname,
+  });
+  const showNav = !isPublicPath(pathname) && !splash;
+  const splashError = auth.status === "error" ? auth.error : null;
+  const retry = () => void auth.refreshSession();
+  return { showPrototypeChrome, framed, setFramed, splash, showNav, splashError, retry };
+}
+
 export function AppShell({ children }: { readonly children: ReactNode }) {
   const pathname = usePathname();
-  const [framed, setFramed] = useState(true);
-  const showNav = !pathname.startsWith("/join") && !pathname.startsWith("/auth");
+  const shell = useShellMode(pathname);
+  const { showPrototypeChrome, framed, setFramed, splash, showNav } = shell;
   const frameCls = framed
     ? "sm:my-6 sm:h-[min(920px,calc(100dvh-48px))] sm:rounded-[48px] sm:border-[10px] sm:border-[#1A1D24] sm:shadow-[0_40px_120px_-20px_rgba(0,0,0,0.8),0_0_0_1px_#2A2F3A]"
     : "sm:border-x sm:border-hairline";
@@ -53,13 +72,21 @@ export function AppShell({ children }: { readonly children: ReactNode }) {
     <div className="claw-bg flex min-h-[100dvh] items-center justify-center gap-16">
       <PwaRuntime />
       <ProfileOnboardingGate pathname={pathname} />
-      <DesktopPanel framed={framed} onToggleFrame={() => setFramed((f) => !f)} />
+      {showPrototypeChrome && (
+        <DesktopPanel framed={framed} onToggleFrame={() => setFramed((f) => !f)} />
+      )}
       <div
         className={`relative h-[100dvh] w-full max-w-[430px] overflow-hidden bg-void ${frameCls}`}
       >
         <main className={`no-scrollbar h-full overflow-y-auto ${showNav ? "pb-28" : ""}`}>
-          <InstallPromptBanner />
-          {children}
+          {splash ? (
+            <AuthSplash error={shell.splashError} onRetry={shell.retry} />
+          ) : (
+            <>
+              <InstallPromptBanner />
+              {children}
+            </>
+          )}
         </main>
         {showNav && <BottomNav />}
         <SheetHost />

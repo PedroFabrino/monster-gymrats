@@ -31,6 +31,39 @@ describe("seed world", () => {
   });
 });
 
+describe("clear_seed_world", () => {
+  it("removes seeded activity and other members but keeps the viewer", () => {
+    const cleared = appReducer(initial, { type: "clear_seed_world" });
+    expect(cleared.checkIns).toEqual([]);
+    expect(cleared.baselineIds.size).toBe(0);
+    expect(cleared.clubs).toEqual([]);
+    expect(cleared.events).toEqual([]);
+    expect(cleared.notifications).toEqual([]);
+    expect(cleared.members.map((m) => m.id)).toEqual([ME_ID]);
+    expect(monsterStreak(dayActivity(cleared.checkIns, ME_ID), "2026-11-18")).toEqual({
+      current: 0,
+      longest: 0,
+    });
+  });
+
+  it("still lets hydrate_profile set the viewer profile afterwards", () => {
+    const cleared = appReducer(initial, { type: "clear_seed_world" });
+    const hydrated = appReducer(cleared, {
+      type: "hydrate_profile",
+      profile: {
+        displayName: "Real Member",
+        handle: "real",
+        avatarColor: "#fff",
+        avatarUrl: "",
+        timezone: "UTC",
+        signatureFlavorId: "papillon",
+      },
+    });
+    expect(hydrated.members).toHaveLength(1);
+    expect(hydrated.members[0]?.displayName).toBe("Real Member");
+  });
+});
+
 describe("appReducer", () => {
   it("posts a Check-In once to Global counts even when shared across multiple Clubs", () => {
     const beforeGlobal =
