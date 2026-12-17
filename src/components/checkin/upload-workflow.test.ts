@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BrowserCheckInGateway } from "@/application/ports";
 import { SAMPLE_PRESETS } from "@/data/presets";
-import { applyOutcome, runUploadWorkflow } from "./upload-workflow";
+import { applyOutcome, canSkipScan, runUploadWorkflow } from "./upload-workflow";
 import { processUploadedPhoto, type UploadedPhotoCapture } from "./photo-processor";
 
 vi.mock("./photo-processor", () => ({ processUploadedPhoto: vi.fn() }));
@@ -171,5 +171,23 @@ describe("applyOutcome", () => {
     expect(s.setDraft).toHaveBeenCalledTimes(1);
     const draft = s.setDraft.mock.calls[0]?.[0];
     expect(draft).toMatchObject({ unverified: false, uploadedPhoto: p, flavorId: null });
+  });
+});
+
+describe("canSkipScan", () => {
+  it("is true for an uploaded preview with a captured photo", () => {
+    expect(canSkipScan(source(), photo(FRESH))).toBe(true);
+  });
+
+  it("is false when not scanning", () => {
+    expect(canSkipScan(null, photo(FRESH))).toBe(false);
+  });
+
+  it("is false for a preset scan without a preview", () => {
+    expect(canSkipScan({ ...source(), previewUrl: null }, photo(FRESH))).toBe(false);
+  });
+
+  it("is false when no photo was captured", () => {
+    expect(canSkipScan(source(), null)).toBe(false);
   });
 });

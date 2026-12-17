@@ -17,6 +17,7 @@ import { canContinue, type CheckInDraft } from "./draft";
 import { buildFlowHandlers, useCatalogList, usePresetScan } from "./useCheckInFlowHelpers";
 import { usePhotoCaptureActions } from "./usePhotoCapture";
 import { usePostSubmission } from "./usePostCheckIn";
+import { canSkipScan } from "./upload-workflow";
 
 const STEP_TITLES = ["Snap Your Can", "Confirm Flavor", "Share To"] as const;
 
@@ -137,8 +138,7 @@ function ShareStepWithError(input: {
 }
 
 function skipScanHandler(ctrl: ReturnType<typeof useCheckInController>): (() => void) | null {
-  if (ctrl.scanning?.previewUrl === null || ctrl.capture.capturedPhoto === null) return null;
-  return ctrl.capture.skipToManual;
+  return canSkipScan(ctrl.scanning, ctrl.capture.capturedPhoto) ? ctrl.capture.skipToManual : null;
 }
 
 function CheckInBody({

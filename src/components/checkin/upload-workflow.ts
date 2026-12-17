@@ -63,6 +63,13 @@ export async function runUploadWorkflow(opts: {
   return { kind: "identified", source, photo, result: identified.result };
 }
 
+export function canSkipScan(
+  scanning: CaptureSource | null,
+  photo: UploadedPhotoCapture | null,
+): boolean {
+  return scanning !== null && scanning.previewUrl !== null && photo !== null;
+}
+
 export function applyOutcome(opts: {
   readonly outcome: UploadOutcome | null;
   readonly catalog: readonly Flavor[];
