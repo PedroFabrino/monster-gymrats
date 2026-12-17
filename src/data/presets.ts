@@ -35,18 +35,18 @@ export const SAMPLE_PRESETS: readonly SamplePreset[] = [
   },
   {
     id: "dark",
-    title: "Monster Mango Loco",
+    title: "Monster Ultra Fiesta Mango",
     subtitle: "Dark room",
     scene: "dark",
-    canColor: "#06B6D4",
-    barcode: "070910166299",
+    canColor: "#FDBA74",
+    barcode: "070847034629",
     visionResponse: {
       is_can: true,
       brand: "monster",
       flavor_guess: null,
       confidence: 0.38,
       candidates: [
-        { flavor_id: "mango-loco", confidence: 0.38 },
+        { flavor_id: "ultra-fiesta", confidence: 0.38 },
         { flavor_id: "ultra-blue", confidence: 0.33 },
         { flavor_id: "pacific-punch", confidence: 0.18 },
       ],

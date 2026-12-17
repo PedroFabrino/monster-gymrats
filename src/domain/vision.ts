@@ -151,11 +151,12 @@ export function expandBarcodeCandidates(rawCode: string): readonly string[] {
 export function lookupBarcode(code: string, catalog: readonly Flavor[]): Flavor | null {
   const candidates = expandBarcodeCandidates(code);
   if (candidates.length === 0) return null;
+  const matches = (f: Flavor): boolean =>
+    isSelectableCatalogFlavor(f) &&
+    candidates.some((c) => f.barcodes.includes(c) || (f.barcode !== "" && f.barcode === c));
   return (
-    catalog.find(
-      (f) =>
-        isSelectableCatalogFlavor(f) &&
-        candidates.some((c) => f.barcode === c || f.barcodes.includes(c)),
-    ) ?? null
+    catalog.find((f) => f.catalogStatus === "canonical" && matches(f)) ??
+    catalog.find((f) => f.catalogStatus === "provisional" && matches(f)) ??
+    null
   );
 }

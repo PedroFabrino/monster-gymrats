@@ -51,7 +51,7 @@ describe("createBrowserCheckInGateway", () => {
         { status: 200 },
       ),
     );
-    expect(await gateway.identifyByBarcode("070910000000")).toMatchObject({
+    expect(await gateway.identifyByBarcode("070847012474")).toMatchObject({
       ok: true,
       mode: "barcode",
       flavor: { id: FLAVORS[0]?.id },

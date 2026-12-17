@@ -91,14 +91,14 @@ describe("POST /api/check-ins/identify", () => {
     const barcodeRes = await handleIdentifyCan(
       new Request("https://app.test/api/check-ins/identify", {
         method: "POST",
-        body: JSON.stringify({ mode: "barcode", barcode: "070910166299" }),
+        body: JSON.stringify({ mode: "barcode", barcode: "070847012474" }),
       }),
       { service: catalogService, requireAuth: false },
     );
     expect(barcodeRes.status).toBe(200);
     expect(await barcodeRes.json()).toMatchObject({
       mode: "barcode",
-      flavor: { id: "mango-loco" },
+      flavor: { id: "ultra-zero" },
     });
 
     const visionRes = await handleIdentifyCan(

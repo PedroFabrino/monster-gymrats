@@ -70,7 +70,7 @@ function BarcodeInputForm(input: {
         className="input metric flex-1"
         value={input.code}
         onChange={(e) => input.onCodeChange(e.target.value)}
-        placeholder="Enter UPC/EAN (e.g. 070910166299)"
+        placeholder="Enter UPC/EAN (e.g. 070847012474)"
         aria-label="Barcode number"
       />
       <button

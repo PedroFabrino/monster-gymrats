@@ -24,7 +24,7 @@ describe("vision interpretation", () => {
   it("falls back to barcode for low confidence", () => {
     expect(interpretVision(presetResponse("dark"), FLAVORS).kind).toBe("low_confidence");
     const preset = SAMPLE_PRESETS.find((p) => p.id === "dark");
-    expect(lookupBarcode(preset?.barcode ?? "", FLAVORS)?.id).toBe("mango-loco");
+    expect(lookupBarcode(preset?.barcode ?? "", FLAVORS)?.id).toBe("ultra-fiesta");
   });
 
   it("detects not-in-catalog flavors and non-can photos", () => {

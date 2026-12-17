@@ -65,7 +65,7 @@ describe("CatalogService", () => {
     expect(visionResult.detection.isMonsterCan).toBe(true);
     expect(visionResult.result).toMatchObject({ kind: "match", flavorId: "ultra-zero" });
 
-    expect((await service.lookupByBarcode("0070910166299"))?.id).toBe("mango-loco");
+    expect((await service.lookupByBarcode("0070847012474"))?.id).toBe("ultra-zero");
     expect((await service.lookupByBarcode("611269991007"))?.id).toBe("redbull-original");
     expect(await service.lookupByBarcode("000000000000")).toBeNull();
   });

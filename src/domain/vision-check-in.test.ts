@@ -81,11 +81,46 @@ describe("VisionDetectionSchema and interpretVisionDetection", () => {
 
 describe("barcode lookup equivalence", () => {
   it("matches exact barcodes, spaced/dashed codes, and 12-digit UPC / 13-digit EAN equivalents", () => {
-    expect(lookupBarcode("070910166299", FLAVORS)?.id).toBe("mango-loco");
-    expect(lookupBarcode("0709-1016-6299", FLAVORS)?.id).toBe("mango-loco");
-    expect(lookupBarcode("0070910166299", FLAVORS)?.id).toBe("mango-loco");
+    expect(lookupBarcode("070847012474", FLAVORS)?.id).toBe("ultra-zero");
+    expect(lookupBarcode("0708-4701-2474", FLAVORS)?.id).toBe("ultra-zero");
+    expect(lookupBarcode("0070847012474", FLAVORS)?.id).toBe("ultra-zero");
     expect(lookupBarcode("611269991007", FLAVORS)?.id).toBe("redbull-original");
     expect(lookupBarcode("000000000000", FLAVORS)).toBeNull();
+  });
+
+  it("prefers canonical over provisional flavors sharing a UPC", () => {
+    const base = FLAVORS.find((f) => f.id === "ultra-zero");
+    if (!base) throw new Error("ultra-zero fixture missing");
+    const provisional = {
+      ...base,
+      id: "prov-ultra-zero",
+      catalogStatus: "provisional" as const,
+      barcodes: ["070847012474"],
+      barcode: "070847012474",
+    };
+    expect(lookupBarcode("070847012474", [provisional, ...FLAVORS])?.id).toBe("ultra-zero");
+  });
+
+  it("resolves a UPC held only by a provisional flavor", () => {
+    const base = FLAVORS.find((f) => f.id === "ultra-zero");
+    if (!base) throw new Error("ultra-zero fixture missing");
+    const provisional = {
+      ...base,
+      id: "prov-only",
+      catalogStatus: "provisional" as const,
+      barcodes: ["070847999999"],
+      barcode: "070847999999",
+    };
+    expect(lookupBarcode("070847999999", [...FLAVORS, provisional])?.id).toBe("prov-only");
+  });
+
+  it("never matches empty-barcode flavors for empty or non-digit input", () => {
+    const base = FLAVORS.find((f) => f.id === "ultra-zero");
+    if (!base) throw new Error("ultra-zero fixture missing");
+    const empty = { ...base, id: "empty-bc", barcodes: [], barcode: "" };
+    expect(lookupBarcode("", [empty])).toBeNull();
+    expect(lookupBarcode("abc", [empty])).toBeNull();
+    expect(lookupBarcode("070847012474", [empty])).toBeNull();
   });
 });
 

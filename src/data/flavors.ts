@@ -1,4 +1,5 @@
 import type { Brand, BrandId, CanSizeMl, Flavor, FlavorSeries } from "@/types/domain";
+import { MONSTER_FLAVOR_BARCODES } from "./flavor-barcodes";
 
 export const CANONICAL_BRANDS: readonly Brand[] = [
   { slug: "monster", name: "Monster Energy", isPrimaryMonster: true },
@@ -99,27 +100,39 @@ const MONSTER_ROWS: readonly Row[] = [
   ["java-kona-blend", "Java Kona Blend", "Java", 200, 34, "#713F12", 14200],
   ["reserve-peaches-creme", "Reserve Peaches N' Creme", "Reserve", 160, 53, "#FDBA74", 24300],
   ["nitro-cold-brew-latte", "Nitro Cold Brew Sweet Black", "Nitro", 200, 0, "#374151", 12800],
+  // Site-listed products (upcitemdb). Nutrition and colors are approximate.
+  ["juice-khaos", "Juice Khaos", "Juice", 160, 49, "#F97316", 8200],
+  ["absolutely-zero", "Monster Absolutely Zero", "Original", 160, 0, "#E5E7EB", 6400],
+  ["rehab-pink-lemonade", "Rehab Pink Lemonade", "Rehab", 160, 12, "#F9A8D4", 9100],
+  ["rehab-orangeade", "Rehab Tea + Orangeade", "Rehab", 160, 12, "#FB923C", 7300],
+  ["rehab-original", "Rehab (Original)", "Rehab", 160, 12, "#FACC15", 5200],
+  ["java-coffee-energy", "Java Coffee + Energy", "Java", 300, 34, "#78350F", 7800],
+  ["java-lo-ball", "Java Lo-Ball", "Java", 300, 20, "#A16207", 4900],
+  ["maxx-super-dry", "Monster Maxx Super Dry", "Original", 160, 0, "#CBD5E1", 4100],
 ];
 
-function volumeFor(series: FlavorSeries): CanSizeMl {
-  return series === "Nitro" ? 500 : 473;
+const SIZE_OVERRIDES: Readonly<Record<string, CanSizeMl>> = { "maxx-super-dry": 355 };
+
+function volumeFor(id: string, series: FlavorSeries): CanSizeMl {
+  return SIZE_OVERRIDES[id] ?? (series === "Nitro" ? 500 : 473);
 }
 
-function toFlavor(row: Row, brand: BrandId, index: number): Flavor {
+function toFlavor(row: Row, brand: BrandId): Flavor {
   const [id, name, series, caffeineMg, sugarG, color, globalCount] = row;
-  const barcode = `0709${String(10000000 + index * 7919).slice(0, 8)}`;
+  const barcodes = MONSTER_FLAVOR_BARCODES[id] ?? [];
+  const barcode = barcodes[0] ?? "";
   return {
     id,
     brand,
     name,
     series,
-    volumeMl: volumeFor(series),
+    volumeMl: volumeFor(id, series),
     caffeineMg,
     sugarG,
     color,
     accent: SERIES_ACCENT[series],
     barcode,
-    barcodes: [barcode],
+    barcodes,
     visualCues: `${name} (${color} primary body, ${SERIES_VISUAL_HINT[series]})`,
     catalogStatus: "canonical",
     globalCount,
@@ -194,7 +207,7 @@ const OFF_BRAND: readonly Flavor[] = [
 ];
 
 export const FLAVORS: readonly Flavor[] = [
-  ...MONSTER_ROWS.map((row, index) => toFlavor(row, "monster", index)),
+  ...MONSTER_ROWS.map((row) => toFlavor(row, "monster")),
   ...OFF_BRAND,
 ];
 

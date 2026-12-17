@@ -38,12 +38,11 @@ describe("buildCanonicalCatalogSeed", () => {
     const ids = new Set(flavors.map((f) => f.id));
     expect(ids.size).toBe(flavors.length);
 
-    const barcodes = new Set(flavors.flatMap((f) => f.barcodes));
-    expect(barcodes.size).toBe(flavors.length);
+    const allBarcodes = flavors.flatMap((f) => f.barcodes);
+    expect(new Set(allBarcodes).size).toBe(allBarcodes.length);
 
     for (const flavor of flavors) {
       expect(flavor.catalogStatus).toBe("canonical");
-      expect(flavor.barcodes.length).toBeGreaterThanOrEqual(1);
       expect(flavor.visualCues.length).toBeGreaterThan(10);
     }
   });

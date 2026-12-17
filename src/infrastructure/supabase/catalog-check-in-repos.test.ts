@@ -27,7 +27,7 @@ describe("SupabaseCatalogRepository", () => {
               color_hex: "#E2E8F0",
               accent_hex: "#00D4FF",
               visual_cues: "White textured can",
-              barcodes: ["070910000000"],
+              barcodes: ["070847012474"],
               catalog_status: "canonical",
             },
           ],
@@ -89,8 +89,8 @@ describe("SupabaseCatalogRepository", () => {
     const flavors = await repo.listFlavors();
     expect(flavors[0]).toMatchObject({
       id: "ultra-zero",
-      barcode: "070910000000",
-      barcodes: ["070910000000"],
+      barcode: "070847012474",
+      barcodes: ["070847012474"],
       catalogStatus: "canonical",
     });
     const merged = await repo.markFlavorRequestMerged({
