@@ -17,6 +17,7 @@ interface CaptureStepProps {
   readonly error: string | null;
   readonly onUploadFile: (file: File) => void;
   readonly onManualFallback: (() => void) | null;
+  readonly onSkipScan: (() => void) | null;
   readonly onPick: (preset: SamplePreset) => void;
   readonly onRetake: () => void;
   readonly onPostAnyway: () => void;
@@ -42,7 +43,13 @@ function PreviewImage({ source }: { readonly source: CaptureSource }) {
   );
 }
 
-function ScanView({ source }: { readonly source: CaptureSource }) {
+function ScanView({
+  source,
+  onSkip,
+}: {
+  readonly source: CaptureSource;
+  readonly onSkip: (() => void) | null;
+}) {
   return (
     <div className="relative overflow-hidden rounded-2xl border border-volt/40">
       <PreviewImage source={source} />
@@ -51,6 +58,15 @@ function ScanView({ source }: { readonly source: CaptureSource }) {
       <p className="metric absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-void/80 px-3 py-1 text-xs font-semibold text-volt backdrop-blur">
         Identifying can...
       </p>
+      {onSkip !== null && (
+        <button
+          type="button"
+          onClick={onSkip}
+          className="btn-ghost absolute right-3 top-3 h-8 !px-3 text-xs"
+        >
+          Enter manually
+        </button>
+      )}
     </div>
   );
 }
@@ -144,11 +160,12 @@ export function CaptureStep({
   error,
   onUploadFile,
   onManualFallback,
+  onSkipScan,
   onPick,
   onRetake,
   onPostAnyway,
 }: CaptureStepProps) {
-  if (scanning !== null) return <ScanView source={scanning} />;
+  if (scanning !== null) return <ScanView source={scanning} onSkip={onSkipScan} />;
   if (nonCan !== null) {
     return <NonCanWarning source={nonCan} onRetake={onRetake} onPostAnyway={onPostAnyway} />;
   }

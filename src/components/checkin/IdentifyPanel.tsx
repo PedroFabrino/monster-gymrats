@@ -48,6 +48,13 @@ function MatchStatusText({
       </p>
     );
   }
+  if (result.kind === "invalid" && draft.flavorId === null) {
+    return (
+      <p className="text-sm font-bold text-status-unverified">
+        Couldn&apos;t read this can. Pick the flavor or enter it below.
+      </p>
+    );
+  }
   if (result.kind === "not_in_catalog" && draft.flavorId === null) {
     return <p className="text-sm font-bold text-series-reserve">Not in the catalog yet</p>;
   }

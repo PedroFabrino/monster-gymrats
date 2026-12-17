@@ -87,3 +87,22 @@ export function canContinue(draft: CheckInDraft): boolean {
   if (draft.flavorId !== null) return true;
   return draft.request !== null && draft.request.name.trim() !== "";
 }
+
+export interface ManualFallbackOptions {
+  readonly preset: SamplePreset;
+  readonly photo: UploadedPhotoCapture;
+  readonly catalog: readonly Flavor[];
+  readonly retroHours: number;
+}
+
+/** Draft used when Vision is unavailable or skipped: the Member fills brand, series, and flavor. */
+export function manualFallbackDraft(options: ManualFallbackOptions): CheckInDraft {
+  return initialDraft({
+    preset: options.preset,
+    result: { kind: "low_confidence", candidates: [] },
+    catalog: options.catalog,
+    unverified: true,
+    uploadedPhoto: options.photo,
+    retroHours: options.retroHours,
+  });
+}

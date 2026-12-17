@@ -136,6 +136,11 @@ function ShareStepWithError(input: {
   );
 }
 
+function skipScanHandler(ctrl: ReturnType<typeof useCheckInController>): (() => void) | null {
+  if (ctrl.scanning?.previewUrl === null || ctrl.capture.capturedPhoto === null) return null;
+  return ctrl.capture.skipToManual;
+}
+
 function CheckInBody({
   ctrl,
   step,
@@ -151,6 +156,7 @@ function CheckInBody({
         error={ctrl.capture.error}
         onUploadFile={(file) => void ctrl.capture.uploadFile(file)}
         onManualFallback={ctrl.capture.capturedPhoto === null ? null : ctrl.capture.enterManual}
+        onSkipScan={skipScanHandler(ctrl)}
         onPick={ctrl.pickPreset}
         onRetake={ctrl.retake}
         onPostAnyway={ctrl.postAnyway}
