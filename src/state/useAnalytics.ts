@@ -10,7 +10,6 @@ import {
   resolvePersonalGate,
   type AnalyticsLoadState,
 } from "./analytics-state";
-import { useAppState } from "./AppStateProvider";
 import { useAuth } from "./AuthProvider";
 import { useClubInvalidation } from "./ClubGatewayProvider";
 import { useGatewayFetch } from "./useGatewayFetch";
@@ -22,7 +21,6 @@ export function usePersonalAnalytics(query: {
   readonly month?: string;
   readonly enabled?: boolean;
 }): AnalyticsLoadState<PersonalAnalyticsResponse> {
-  const { state } = useAppState();
   const auth = useAuth();
   const gateway = useAnalyticsGateway();
   const { revision } = useClubInvalidation();
@@ -32,7 +30,8 @@ export function usePersonalAnalytics(query: {
     enabled: query.enabled !== false,
   });
   const tz = auth.profile?.timezone ?? "";
-  const requestKey = `${query.window}:${String(query.offBrand)}:${query.month ?? ""}:${state.seq}:${state.checkIns.length}:${tz}:${revision}`;
+  const resourceKey = `personal:${auth.user?.id ?? ""}:${query.window}:${String(query.offBrand)}:${query.month ?? ""}:${tz}`;
+  const requestKey = `${resourceKey}:${revision}`;
   const fetchFn = useCallback(
     (signal: AbortSignal) =>
       gateway.getPersonalAnalytics(
@@ -47,12 +46,13 @@ export function usePersonalAnalytics(query: {
   );
   const settled = useGatewayFetch({
     shouldFetch: gate === "fetch",
+    resourceKey,
     requestKey,
     fallbackError: "Network error loading personal analytics",
     fetchFn,
   });
 
-  return materializeLoadState({ gate, authError: auth.error, requestKey, settled });
+  return materializeLoadState({ gate, authError: auth.error, resourceKey, settled });
 }
 
 /** Loads public global Flavor counts whenever Supabase is configured, or preview locally. */
@@ -61,7 +61,6 @@ export function useGlobalFlavorCounts(query: {
   readonly offBrand: boolean;
   readonly enabled: boolean;
 }): AnalyticsLoadState<GlobalFlavorCountsResponse> {
-  const { state } = useAppState();
   const auth = useAuth();
   const gateway = useAnalyticsGateway();
   const { revision } = useClubInvalidation();
@@ -70,7 +69,8 @@ export function useGlobalFlavorCounts(query: {
     configured: auth.configured,
     enabled: query.enabled,
   });
-  const requestKey = `${query.window}:${String(query.offBrand)}:${state.seq}:${state.checkIns.length}:${revision}`;
+  const resourceKey = `global:${query.window}:${String(query.offBrand)}`;
+  const requestKey = `${resourceKey}:${revision}`;
   const fetchFn = useCallback(
     (signal: AbortSignal) =>
       gateway.getGlobalFlavorCounts({ window: query.window, offBrand: query.offBrand }, signal),
@@ -78,10 +78,11 @@ export function useGlobalFlavorCounts(query: {
   );
   const settled = useGatewayFetch({
     shouldFetch: gate === "fetch",
+    resourceKey,
     requestKey,
     fallbackError: "Network error loading global Flavor counts",
     fetchFn,
   });
 
-  return materializeLoadState({ gate, authError: auth.error, requestKey, settled });
+  return materializeLoadState({ gate, authError: auth.error, resourceKey, settled });
 }

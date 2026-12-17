@@ -1,4 +1,3 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   AddCommentOutcome,
   BrowserClubTimelineGateway,
@@ -7,6 +6,7 @@ import type {
   DisputeMutationOutcome,
   ToggleReactionOutcome,
 } from "@/application/ports";
+import type { TimelineChangeScope } from "@/application/club-timeline-ports";
 import { fetchJsonGet, fetchJsonRequest } from "@/infrastructure/http";
 import type { ReactionKind } from "@/types/domain";
 import {
@@ -16,15 +16,11 @@ import {
   DisputeMutationSuccessSchema,
   ToggleReactionSuccessSchema,
 } from "./club-timeline-api-schemas";
-import { createSupabaseBrowserClient } from "./supabase/browser-client";
-
-export interface TimelineRealtimeSubscription {
-  unsubscribe(): Promise<void>;
-}
-
-export interface TimelineRealtimeClientLike {
-  subscribeClub(clubId: string, onEvent: () => void): TimelineRealtimeSubscription;
-}
+import {
+  defaultRealtimeFactory,
+  type TimelineRealtimeClientLike,
+  type TimelineRealtimeSubscription,
+} from "./club-timeline-realtime";
 
 export interface BrowserClubTimelineGatewayOptions {
   readonly realtimeClientFactory?: () => TimelineRealtimeClientLike | null;
@@ -170,70 +166,14 @@ function resolveDispute(
   });
 }
 
-function subscribeClubRealtimeChannel(client: SupabaseClient, clubId: string, onEvent: () => void) {
-  return client
-    .channel(`club-timeline:${clubId}`)
-    .on(
-      "postgres_changes",
-      { event: "*", schema: "public", table: "club_messages", filter: `club_id=eq.${clubId}` },
-      onEvent,
-    )
-    .on(
-      "postgres_changes",
-      {
-        event: "INSERT",
-        schema: "public",
-        table: "group_shares",
-        filter: `target_id=eq.${clubId}`,
-      },
-      (payload) => {
-        if ("target_type" in payload.new && payload.new.target_type !== "club") return;
-        onEvent();
-      },
-    )
-    .on("postgres_changes", { event: "*", schema: "public", table: "check_in_reactions" }, onEvent)
-    .on(
-      "postgres_changes",
-      { event: "INSERT", schema: "public", table: "check_in_comments" },
-      onEvent,
-    )
-    .on("postgres_changes", { event: "*", schema: "public", table: "check_in_disputes" }, onEvent)
-    .on(
-      "postgres_changes",
-      { event: "INSERT", schema: "public", table: "check_in_dispute_votes" },
-      onEvent,
-    )
-    .on("postgres_changes", { event: "UPDATE", schema: "public", table: "check_ins" }, onEvent)
-    .subscribe();
-}
-
-function supabaseRealtimeAdapter(client: SupabaseClient): TimelineRealtimeClientLike {
-  return {
-    subscribeClub(clubId: string, onEvent: () => void) {
-      const channel = subscribeClubRealtimeChannel(client, clubId, onEvent);
-      return {
-        unsubscribe: async () => {
-          const status = await client.removeChannel(channel);
-          if (status === "error") throw new Error("Failed to close Club Timeline Realtime channel");
-        },
-      };
-    },
-  };
-}
-
-function defaultRealtimeFactory(): TimelineRealtimeClientLike | null {
-  const client = createSupabaseBrowserClient();
-  return client === null ? null : supabaseRealtimeAdapter(client);
-}
-
 interface ChannelRegistryEntry {
-  readonly listeners: Set<() => void>;
+  readonly listeners: Set<(scope: TimelineChangeScope) => void>;
   readonly subscription: TimelineRealtimeSubscription;
 }
 
 function makeUnsubscribe(input: {
   readonly clubId: string;
-  readonly onChange: () => void;
+  readonly onChange: (scope: TimelineChangeScope) => void;
   readonly active: Map<string, ChannelRegistryEntry>;
   readonly entry: ChannelRegistryEntry;
   readonly onRealtimeError?: ((error: unknown) => void) | undefined;
@@ -252,7 +192,7 @@ function createRefCountedSubscriber(options: BrowserClubTimelineGatewayOptions =
   const getClient = options.realtimeClientFactory ?? defaultRealtimeFactory;
   const active = new Map<string, ChannelRegistryEntry>();
 
-  return (clubId: string, onChange: () => void): (() => void) => {
+  return (clubId: string, onChange: (scope: TimelineChangeScope) => void): (() => void) => {
     const existing = active.get(clubId);
     if (existing !== undefined) {
       existing.listeners.add(onChange);
@@ -266,9 +206,9 @@ function createRefCountedSubscriber(options: BrowserClubTimelineGatewayOptions =
     }
     const client = getClient();
     if (client === null) return () => {};
-    const listeners = new Set<() => void>([onChange]);
-    const subscription = client.subscribeClub(clubId, () => {
-      for (const listener of [...listeners]) listener();
+    const listeners = new Set<(scope: TimelineChangeScope) => void>([onChange]);
+    const subscription = client.subscribeClub(clubId, (scope) => {
+      for (const listener of [...listeners]) listener(scope);
     });
     const entry = { listeners, subscription };
     active.set(clubId, entry);

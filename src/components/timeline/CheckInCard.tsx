@@ -122,7 +122,7 @@ export interface CheckInCardProps {
   readonly membersOverride?: ReadonlyMap<string, Member> | undefined;
   readonly nowIsoOverride?: string | undefined;
   readonly photoUrl?: string | null | undefined;
-  readonly onToggleReaction?: ((kind: ReactionKind) => void) | undefined;
+  readonly onToggleReaction?: ((kind: ReactionKind) => void | Promise<boolean | void>) | undefined;
   readonly onOpenComments?: (() => void) | undefined;
 }
 

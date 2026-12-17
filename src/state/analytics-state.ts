@@ -53,10 +53,10 @@ export function resolveGlobalGate(input: {
 }
 
 function mapSettledOutcome<T>(
-  requestKey: string,
+  resourceKey: string,
   settled: { readonly key: string; readonly outcome: AnalyticsOutcome<T> } | null,
 ): AnalyticsLoadState<T> {
-  if (settled === null || settled.key !== requestKey) return { mode: "loading" };
+  if (settled === null || settled.key !== resourceKey) return { mode: "loading" };
   return settled.outcome.ok
     ? { mode: "ready", data: settled.outcome.data }
     : { mode: "error", message: settled.outcome.message };
@@ -65,7 +65,7 @@ function mapSettledOutcome<T>(
 export function materializeLoadState<T>(input: {
   readonly gate: PersonalGate | GlobalGate;
   readonly authError: string | null;
-  readonly requestKey: string;
+  readonly resourceKey: string;
   readonly settled: { readonly key: string; readonly outcome: AnalyticsOutcome<T> } | null;
 }): AnalyticsLoadState<T> {
   if (input.gate === "preview") return { mode: "preview" };
@@ -78,7 +78,7 @@ export function materializeLoadState<T>(input: {
   if (input.gate === "unauthenticated" || input.gate === "disabled") {
     return { mode: "unauthenticated" };
   }
-  return mapSettledOutcome(input.requestKey, input.settled);
+  return mapSettledOutcome(input.resourceKey, input.settled);
 }
 
 export function pickPersonalDexEntry(input: {

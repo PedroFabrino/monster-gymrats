@@ -88,13 +88,15 @@ function resolveWrappedGateAndKey(input: {
   readonly revision: number;
 }) {
   const enabled = input.scope === "personal" || Boolean(input.clubId);
+  const resourceKey = `wrapped:${input.userId ?? ""}:${input.scope}:${input.period}:${input.clubId ?? ""}`;
   return {
     gate: resolvePersonalGate({
       authStatus: input.authStatus,
       configured: input.configured,
       enabled,
     }),
-    requestKey: `wrapped:${input.userId ?? ""}:${input.scope}:${input.period}:${input.clubId ?? ""}:${input.revision}`,
+    resourceKey,
+    requestKey: `${resourceKey}:${input.revision}`,
   };
 }
 
@@ -110,7 +112,7 @@ function useWrappedRequest({
   const auth = useAuth();
   const gateway = useRecapGateway();
   const { revision } = useClubInvalidation();
-  const { gate, requestKey } = resolveWrappedGateAndKey({
+  const { gate, resourceKey, requestKey } = resolveWrappedGateAndKey({
     authStatus: auth.status,
     configured: auth.configured,
     userId: auth.user?.id,
@@ -126,7 +128,7 @@ function useWrappedRequest({
     },
     [gateway, scope, period, clubId],
   );
-  return { authError: auth.error, gate, requestKey, fetchFn };
+  return { authError: auth.error, gate, resourceKey, requestKey, fetchFn };
 }
 
 /** Loads Personal or Club Wrapped summary card for live authenticated or preview mode. */
@@ -140,6 +142,7 @@ export function useWrappedRecap(query: {
   const req = useWrappedRequest({ scope, period, clubId: clubId ?? null });
   const settled = useGatewayFetch({
     shouldFetch: req.gate === "fetch",
+    resourceKey: req.resourceKey,
     requestKey: req.requestKey,
     fallbackError: "Network error loading Wrapped recap",
     fetchFn: req.fetchFn,
@@ -152,7 +155,7 @@ export function useWrappedRecap(query: {
     return materializeLoadState({
       gate: req.gate,
       authError: req.authError,
-      requestKey: req.requestKey,
+      resourceKey: req.resourceKey,
       settled,
     });
   }
@@ -174,7 +177,8 @@ export function useChallengeRecap(
     configured: auth.configured,
     enabled: challengeId !== null && challengeId.length > 0,
   });
-  const requestKey = `challenge-recap:${auth.user?.id ?? ""}:${challengeId ?? ""}:${challengeRevision}`;
+  const resourceKey = `challenge-recap:${auth.user?.id ?? ""}:${challengeId ?? ""}`;
+  const requestKey = `${resourceKey}:${challengeRevision}`;
   const fetchFn = useCallback(
     async (signal: AbortSignal) => {
       const res = await gateway.getChallengeRecap(challengeId ?? "", signal);
@@ -184,6 +188,7 @@ export function useChallengeRecap(
   );
   const settled = useGatewayFetch({
     shouldFetch: gate === "fetch",
+    resourceKey,
     requestKey,
     fallbackError: "Network error loading Challenge recap",
     fetchFn,
@@ -197,5 +202,5 @@ export function useChallengeRecap(
       ? { mode: "error", message: "Challenge not found" }
       : { mode: "ready", data: preview };
   }
-  return materializeLoadState({ gate, authError: auth.error, requestKey, settled });
+  return materializeLoadState({ gate, authError: auth.error, resourceKey, settled });
 }

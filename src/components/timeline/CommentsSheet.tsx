@@ -258,7 +258,7 @@ function CommentsBody({
       <ReactionBar
         checkIn={model.checkIn}
         clubId={clubId}
-        onToggleReaction={(kind) => void model.actions.toggleReaction(checkInId, kind)}
+        onToggleReaction={(kind) => model.actions.toggleReaction(checkInId, kind)}
       />
       <CommentsList
         comments={model.checkIn.comments}

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBrowserClubTimelineGateway } from "./club-timeline-client-gateway";
+import { scopeForRealtimeTable } from "./club-timeline-realtime";
 
 describe("createBrowserClubTimelineGateway", () => {
   const originalFetch = globalThis.fetch;
@@ -91,7 +92,7 @@ describe("createBrowserClubTimelineGateway", () => {
   });
 
   it("ref-counts Realtime channels across concurrent views and surfaces unsubscribe errors", async () => {
-    let emitEvent: () => void = () => {};
+    let emitEvent: (scope: "timeline" | "standings") => void = () => {};
     let subscriptions = 0;
     let unsubscriptions = 0;
     const errors: unknown[] = [];
@@ -117,13 +118,14 @@ describe("createBrowserClubTimelineGateway", () => {
     const unsubB = gateway.subscribeClubTimeline("club-1", listenerB);
 
     expect(subscriptions).toBe(1);
-    emitEvent();
+    emitEvent("standings");
     expect(listenerA).toHaveBeenCalledTimes(1);
+    expect(listenerA).toHaveBeenCalledWith("standings");
     expect(listenerB).toHaveBeenCalledTimes(1);
 
     unsubA();
     expect(unsubscriptions).toBe(0);
-    emitEvent();
+    emitEvent("timeline");
     expect(listenerA).toHaveBeenCalledTimes(1);
     expect(listenerB).toHaveBeenCalledTimes(2);
 
@@ -230,5 +232,20 @@ describe("createBrowserClubTimelineGateway", () => {
       ok: false,
       message: "Unexpected Dispute response",
     });
+  });
+});
+
+describe("scopeForRealtimeTable", () => {
+  it.each([
+    ["club_messages", "timeline"],
+    ["check_in_reactions", "timeline"],
+    ["check_in_comments", "timeline"],
+    ["group_shares", "standings"],
+    ["check_in_disputes", "standings"],
+    ["check_in_dispute_votes", "standings"],
+    ["check_ins", "standings"],
+    ["unknown_table", "standings"],
+  ])("maps %s to %s", (table, scope) => {
+    expect(scopeForRealtimeTable(table)).toBe(scope);
   });
 });

@@ -33,7 +33,8 @@ export function useNotificationsInbox(): AnalyticsLoadState<NotificationsInboxVi
     configured: auth.configured,
     enabled: true,
   });
-  const requestKey = `inbox:${auth.user?.id ?? ""}:${notificationRevision}`;
+  const resourceKey = `inbox:${auth.user?.id ?? ""}`;
+  const requestKey = `${resourceKey}:${notificationRevision}`;
   const fetchFn = useCallback(
     async (signal: AbortSignal) => {
       const res = await gateway.getInbox(signal);
@@ -43,6 +44,7 @@ export function useNotificationsInbox(): AnalyticsLoadState<NotificationsInboxVi
   );
   const settled = useGatewayFetch({
     shouldFetch: gate === "fetch",
+    resourceKey,
     requestKey,
     fallbackError: "Network error loading notifications",
     fetchFn,
@@ -55,7 +57,7 @@ export function useNotificationsInbox(): AnalyticsLoadState<NotificationsInboxVi
 
   const preview = useMemo(() => buildPreviewInbox(state), [state]);
   if (gate === "preview") return { mode: "ready", data: preview };
-  return materializeLoadState({ gate, authError: auth.error, requestKey, settled });
+  return materializeLoadState({ gate, authError: auth.error, resourceKey, settled });
 }
 
 function useDevicePushState() {

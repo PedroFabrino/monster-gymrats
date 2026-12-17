@@ -138,7 +138,10 @@ interface FeedRowCtx {
   readonly membersById: ReadonlyMap<string, Member>;
   readonly nowIso: string;
   readonly meId: string;
-  readonly onToggleReaction: (checkInId: string, kind: ReactionKind) => void;
+  readonly onToggleReaction: (
+    checkInId: string,
+    kind: ReactionKind,
+  ) => void | Promise<boolean | void>;
 }
 
 function FeedRow({ item, ctx }: { readonly item: DisplayTimelineItem; readonly ctx: FeedRowCtx }) {
@@ -259,9 +262,7 @@ export function TimelineTab({ club }: { readonly club: Club }) {
             meId={ctrl.timeline.meId}
             hasMore={ctrl.filtered.length > ctrl.limit}
             onMore={ctrl.showMore}
-            onToggleReaction={(checkInId, kind) =>
-              void ctrl.actions.toggleReaction(checkInId, kind)
-            }
+            onToggleReaction={ctrl.actions.toggleReaction}
           />
         )}
         <div ref={ctrl.endRef} />

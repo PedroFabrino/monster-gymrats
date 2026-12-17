@@ -7,6 +7,9 @@ import type {
 } from "@/domain/timeline";
 import type { CheckInStatus, Comment, Dispute, ReactionKind } from "@/types/domain";
 
+/** "timeline" changes affect only feed items; "standings" also affect Club and Challenge totals. */
+export type TimelineChangeScope = "timeline" | "standings";
+
 export interface DisputeMutationResult {
   readonly dispute: Dispute;
   readonly checkInStatus: CheckInStatus;
@@ -124,5 +127,5 @@ export interface BrowserClubTimelineGateway {
     },
     signal?: AbortSignal,
   ): Promise<DisputeMutationOutcome>;
-  subscribeClubTimeline(clubId: string, onChange: () => void): () => void;
+  subscribeClubTimeline(clubId: string, onChange: (scope: TimelineChangeScope) => void): () => void;
 }

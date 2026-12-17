@@ -162,6 +162,29 @@ async function addCommentAction(
   });
 }
 
+async function toggleReactionAction(
+  deps: TimelineActionsDeps,
+  checkInId: string,
+  kind: ReactionKind,
+): Promise<boolean> {
+  if (!deps.configured) {
+    deps.dispatch({ type: "toggle_reaction", checkInId, kind });
+    return true;
+  }
+  const cid = deps.clubId;
+  if (cid === null) {
+    deps.showToast("Club ID is required");
+    return false;
+  }
+  const error = await executeGatewayMutation({
+    task: () => deps.gateway.toggleReaction({ clubId: cid, checkInId, kind }),
+    fallbackError: "Network error updating Club Timeline",
+    onSuccess: deps.invalidateTimeline,
+    onError: deps.showToast,
+  });
+  return error === null;
+}
+
 async function openDisputeAction(
   deps: TimelineActionsDeps,
   checkInId: string,
@@ -248,19 +271,10 @@ export function useClubTimelineActions(clubId: string | null) {
     invalidateChallenges,
     showToast,
   };
-  const toggleReaction = async (checkInId: string, kind: ReactionKind): Promise<void> => {
-    if (!configured) return dispatch({ type: "toggle_reaction", checkInId, kind });
-    if (clubId === null) return showToast("Club ID is required");
-    await executeGatewayMutation({
-      task: () => gateway.toggleReaction({ clubId, checkInId, kind }),
-      fallbackError: "Network error updating Club Timeline",
-      onSuccess: invalidateTimeline,
-      onError: showToast,
-    });
-  };
   return {
     sendChat: (raw: string) => sendChatAction(deps, raw),
-    toggleReaction,
+    toggleReaction: (checkInId: string, kind: ReactionKind) =>
+      toggleReactionAction(deps, checkInId, kind),
     addComment: (checkInId: string, raw: string) => addCommentAction(deps, checkInId, raw),
     openDispute: (checkInId: string, reason: string) => openDisputeAction(deps, checkInId, reason),
     voteDispute: (checkInId: string) => voteDisputeAction(deps, checkInId),

@@ -27,7 +27,8 @@ export function useClubsList(): AnalyticsLoadState<readonly Club[]> {
     configured: auth.configured,
     enabled: true,
   });
-  const requestKey = `clubs:${auth.user?.id ?? ""}:${revision}`;
+  const resourceKey = `clubs:${auth.user?.id ?? ""}`;
+  const requestKey = `${resourceKey}:${revision}`;
   const fetchFn = useCallback(
     async (signal: AbortSignal) => {
       const res = await gateway.listMyClubs(signal);
@@ -37,12 +38,13 @@ export function useClubsList(): AnalyticsLoadState<readonly Club[]> {
   );
   const settled = useGatewayFetch({
     shouldFetch: gate === "fetch",
+    resourceKey,
     requestKey,
     fallbackError: "Network error loading Clubs",
     fetchFn,
   });
   if (gate === "preview") return { mode: "ready", data: myClubs(state) };
-  return materializeLoadState({ gate, authError: auth.error, requestKey, settled });
+  return materializeLoadState({ gate, authError: auth.error, resourceKey, settled });
 }
 
 /** Loads Club standings, flavor counts, Flavor Champion crowns, and cooperative Dex. */
@@ -59,7 +61,8 @@ export function useClubDetail(
     configured: auth.configured,
     enabled: clubId !== null && clubId.length > 0,
   });
-  const requestKey = `club:${auth.user?.id ?? ""}:${clubId ?? ""}:${window}:${revision}:${state.seq}:${state.checkIns.length}`;
+  const resourceKey = `club:${auth.user?.id ?? ""}:${clubId ?? ""}:${window}`;
+  const requestKey = `${resourceKey}:${revision}`;
   const fetchFn = useCallback(
     async (signal: AbortSignal) => {
       const res = await gateway.getClubDetail(clubId ?? "", window, signal);
@@ -69,6 +72,7 @@ export function useClubDetail(
   );
   const settled = useGatewayFetch({
     shouldFetch: gate === "fetch",
+    resourceKey,
     requestKey,
     fallbackError: "Network error loading Club details",
     fetchFn,
@@ -79,7 +83,7 @@ export function useClubDetail(
     if (localClub === undefined) return { mode: "error", message: "Club was not found" };
     return { mode: "ready", data: previewClubDetail(state, localClub, window) };
   }
-  return materializeLoadState({ gate, authError: auth.error, requestKey, settled });
+  return materializeLoadState({ gate, authError: auth.error, resourceKey, settled });
 }
 
 /** Loads a privacy-safe Club invite card for /join/<code> in live or preview mode. */
@@ -92,7 +96,7 @@ export function useClubInvitePreview(code: string): AnalyticsLoadState<ClubInvit
     configured: auth.configured,
     enabled: code.trim().length > 0,
   });
-  const requestKey = `invite:${code.trim().toLowerCase()}`;
+  const resourceKey = `invite:${code.trim().toLowerCase()}`;
   const fetchFn = useCallback(
     async (signal: AbortSignal) => {
       const res = await gateway.getInvitePreview(code, signal);
@@ -102,7 +106,8 @@ export function useClubInvitePreview(code: string): AnalyticsLoadState<ClubInvit
   );
   const settled = useGatewayFetch({
     shouldFetch: gate === "fetch",
-    requestKey,
+    resourceKey,
+    requestKey: resourceKey,
     fallbackError: "Network error loading Club invite",
     fetchFn,
   });
@@ -113,5 +118,5 @@ export function useClubInvitePreview(code: string): AnalyticsLoadState<ClubInvit
       ? { mode: "error", message: "Club invite was not found" }
       : { mode: "ready", data: preview };
   }
-  return materializeLoadState({ gate, authError: auth.error, requestKey, settled });
+  return materializeLoadState({ gate, authError: auth.error, resourceKey, settled });
 }

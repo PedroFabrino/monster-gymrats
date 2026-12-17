@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ClubTimelineOutcome } from "@/application/ports";
 import type { ClubTimelineView, TimelineCheckInView } from "@/domain/timeline";
 import { pickSafeHttpUrl } from "@/domain/url";
@@ -15,6 +15,8 @@ import {
   useClubTimelineInvalidation,
 } from "./ClubGatewayProvider";
 import { activeMemberId } from "./clubs-state";
+import { mergeSettled } from "./gateway-cache";
+import { useGatewayCache } from "./GatewayCacheProvider";
 import { clubFeed, type FeedItem } from "./selectors";
 export { useClubTimelineActions } from "./club-timeline-actions";
 
@@ -90,6 +92,19 @@ function mapPreviewItems(feed: readonly FeedItem[]): readonly DisplayTimelineIte
   return feed.map((item) => (item.kind === "check_in" ? { ...item, photoUrl: null } : item));
 }
 
+interface SettledTimeline {
+  readonly key: string;
+  readonly outcome: ClubTimelineOutcome;
+}
+
+function pickPrev(input: {
+  readonly local: SettledTimeline | null;
+  readonly cached: SettledTimeline | null;
+  readonly key: string;
+}): SettledTimeline | null {
+  return input.local?.key === input.key ? input.local : input.cached;
+}
+
 function useLiveTimelineSubscription(shouldSubscribe: boolean, clubId: string | null) {
   const gateway = useClubTimelineGateway();
   const { timelineRevision, invalidateTimeline } = useClubTimelineInvalidation();
@@ -98,8 +113,9 @@ function useLiveTimelineSubscription(shouldSubscribe: boolean, clubId: string | 
 
   useEffect(() => {
     if (!shouldSubscribe || clubId === null) return undefined;
-    return gateway.subscribeClubTimeline(clubId, () => {
+    return gateway.subscribeClubTimeline(clubId, (scope) => {
       invalidateTimeline();
+      if (scope !== "standings") return;
       invalidateClubs();
       invalidateChallenges();
     });
@@ -113,38 +129,37 @@ function useLiveTimelineFetch(input: {
   readonly baseKey: string;
   readonly clubId: string | null;
 }) {
-  const { gateway, timelineRevision } = useLiveTimelineSubscription(
-    input.shouldFetch,
-    input.clubId,
-  );
+  const { shouldFetch, baseKey, clubId } = input;
+  const { gateway, timelineRevision } = useLiveTimelineSubscription(shouldFetch, clubId);
   const [liveNowIso, setLiveNowIso] = useState(() => new Date().toISOString());
-  const [settled, setSettled] = useState<{
-    readonly key: string;
-    readonly outcome: ClubTimelineOutcome;
-  } | null>(null);
+  const cache = useGatewayCache();
+  const [local, setLocal] = useState<SettledTimeline | null>(null);
+  const latest = useRef<SettledTimeline | null>(null);
 
   useEffect(() => {
-    if (!input.shouldFetch || input.clubId === null) return undefined;
+    if (!shouldFetch || clubId === null) return undefined;
     const controller = new AbortController();
+    const settle = (outcome: ClubTimelineOutcome) => {
+      if (controller.signal.aborted) return;
+      const cached = cache?.get<SettledTimeline>(baseKey) ?? null;
+      const prev = pickPrev({ local: latest.current, cached, key: baseKey });
+      const merged = mergeSettled(prev, { key: baseKey, outcome });
+      latest.current = merged;
+      cache?.set(baseKey, merged);
+      setLiveNowIso(new Date().toISOString());
+      setLocal(merged);
+    };
     void gateway
-      .getTimeline(input.clubId, controller.signal)
-      .then((outcome) => {
-        if (controller.signal.aborted) return;
-        setLiveNowIso(new Date().toISOString());
-        setSettled({ key: input.baseKey, outcome });
-      })
+      .getTimeline(clubId, controller.signal)
+      .then(settle)
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        if (!controller.signal.aborted) {
-          setSettled({
-            key: input.baseKey,
-            outcome: { ok: false, message: "Network error loading Club Timeline" },
-          });
-        }
+        settle({ ok: false, message: "Network error loading Club Timeline" });
       });
     return () => controller.abort();
-  }, [input.shouldFetch, input.baseKey, input.clubId, timelineRevision, gateway]);
+  }, [shouldFetch, baseKey, clubId, timelineRevision, gateway, cache]);
 
+  const settled = local?.key === baseKey ? local : (cache?.get<SettledTimeline>(baseKey) ?? null);
   return { settled, liveNowIso };
 }
 

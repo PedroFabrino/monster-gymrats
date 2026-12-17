@@ -118,7 +118,8 @@ export function useChallengesList(): AnalyticsLoadState<readonly Challenge[]> {
     configured: auth.configured,
     enabled: true,
   });
-  const requestKey = `challenges:${auth.user?.id ?? ""}:${challengeRevision}`;
+  const resourceKey = `challenges:${auth.user?.id ?? ""}`;
+  const requestKey = `${resourceKey}:${challengeRevision}`;
   const fetchFn = useCallback(
     async (signal: AbortSignal) => {
       const res = await gateway.listChallenges(signal);
@@ -128,12 +129,13 @@ export function useChallengesList(): AnalyticsLoadState<readonly Challenge[]> {
   );
   const settled = useGatewayFetch({
     shouldFetch: gate === "fetch",
+    resourceKey,
     requestKey,
     fallbackError: "Network error loading Challenges",
     fetchFn,
   });
   if (gate === "preview") return { mode: "ready", data: state.challenges };
-  return materializeLoadState({ gate, authError: auth.error, requestKey, settled });
+  return materializeLoadState({ gate, authError: auth.error, resourceKey, settled });
 }
 
 /** Loads Challenge rules, standings (Individual and Club Total/Avg), and Dex unlocks. */
@@ -149,7 +151,8 @@ export function useChallengeDetail(
     configured: auth.configured,
     enabled: challengeId !== null && challengeId.length > 0,
   });
-  const requestKey = `challenge:${auth.user?.id ?? ""}:${challengeId ?? ""}:${challengeRevision}:${state.seq}:${state.checkIns.length}`;
+  const resourceKey = `challenge:${auth.user?.id ?? ""}:${challengeId ?? ""}`;
+  const requestKey = `${resourceKey}:${challengeRevision}`;
   const fetchFn = useCallback(
     async (signal: AbortSignal) => {
       const res = await gateway.getChallengeDetail(challengeId ?? "", signal);
@@ -159,6 +162,7 @@ export function useChallengeDetail(
   );
   const settled = useGatewayFetch({
     shouldFetch: gate === "fetch",
+    resourceKey,
     requestKey,
     fallbackError: "Network error loading Challenge details",
     fetchFn,
@@ -169,5 +173,5 @@ export function useChallengeDetail(
     if (local === undefined) return { mode: "error", message: "Challenge was not found" };
     return { mode: "ready", data: previewChallengeDetail(state, local) };
   }
-  return materializeLoadState({ gate, authError: auth.error, requestKey, settled });
+  return materializeLoadState({ gate, authError: auth.error, resourceKey, settled });
 }

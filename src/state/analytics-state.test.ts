@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GlobalFlavorCountsResponse, PersonalAnalyticsResponse } from "@/domain/analytics";
 import { createInitialState } from "./app-state";
+import { mergeSettled } from "./gateway-cache";
 import {
   materializeLoadState,
   pickGlobalFlavorEntry,
@@ -68,7 +69,7 @@ describe("analytics live-vs-preview state guards", () => {
       materializeLoadState({
         gate: "loading",
         authError: null,
-        requestKey: "k1",
+        resourceKey: "k1",
         settled: null,
       }),
     ).toEqual({ mode: "loading" });
@@ -77,7 +78,7 @@ describe("analytics live-vs-preview state guards", () => {
       materializeLoadState({
         gate: "fetch",
         authError: null,
-        requestKey: "week",
+        resourceKey: "week",
         settled: { key: "month", outcome: { ok: true, data: SAMPLE_PERSONAL } },
       }),
     ).toEqual({ mode: "loading" });
@@ -86,7 +87,7 @@ describe("analytics live-vs-preview state guards", () => {
       materializeLoadState({
         gate: "fetch",
         authError: null,
-        requestKey: "week",
+        resourceKey: "week",
         settled: { key: "week", outcome: { ok: false, message: "Analytics 500" } },
       }),
     ).toEqual({ mode: "error", message: "Analytics 500" });
@@ -173,11 +174,52 @@ describe("unconfigured client gates by environment", () => {
     const gate = resolvePersonalGate(input);
     expect(gate).toBe("unavailable");
     expect(resolveGlobalGate(input)).toBe("unavailable");
-    expect(materializeLoadState({ gate, authError: null, requestKey: "k", settled: null })).toEqual(
-      { mode: "error", message: "Service is not configured" },
-    );
+    expect(
+      materializeLoadState({ gate, authError: null, resourceKey: "k", settled: null }),
+    ).toEqual({ mode: "error", message: "Service is not configured" });
     expect(
       resolveDetailClub({ configured: false, clubId: null, clubs: INITIAL_STATE.clubs }),
     ).toBeUndefined();
+  });
+});
+
+describe("stale-while-revalidate load state", () => {
+  const base = { gate: "fetch", authError: null } as const;
+
+  it("is loading before anything settled", () => {
+    expect(materializeLoadState({ ...base, resourceKey: "r", settled: null })).toEqual({
+      mode: "loading",
+    });
+  });
+
+  it("keeps showing prior data for the same resource after a revision bump", () => {
+    const settled = { key: "r", outcome: { ok: true, data: 1 } } as const;
+    expect(materializeLoadState({ ...base, resourceKey: "r", settled })).toEqual({
+      mode: "ready",
+      data: 1,
+    });
+  });
+
+  it("is loading for a different resource", () => {
+    const settled = { key: "a", outcome: { ok: true, data: 1 } } as const;
+    expect(materializeLoadState({ ...base, resourceKey: "b", settled })).toEqual({
+      mode: "loading",
+    });
+  });
+
+  it("keeps data after a background error and surfaces a first-load error", () => {
+    const kept = mergeSettled(
+      { key: "r", outcome: { ok: true, data: 1 } },
+      { key: "r", outcome: { ok: false, message: "x" } },
+    );
+    expect(materializeLoadState({ ...base, resourceKey: "r", settled: kept })).toEqual({
+      mode: "ready",
+      data: 1,
+    });
+    const first = mergeSettled(null, { key: "r", outcome: { ok: false, message: "x" } });
+    expect(materializeLoadState({ ...base, resourceKey: "r", settled: first })).toEqual({
+      mode: "error",
+      message: "x",
+    });
   });
 });

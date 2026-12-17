@@ -1,8 +1,13 @@
 "use client";
 
 import { Heart, MessageCircle, Siren, Zap } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { isDisputeActive } from "@/domain/disputes";
+import {
+  applyOptimisticReactions,
+  settleDesiredReactions,
+  type DesiredReactions,
+} from "@/domain/reactions";
 import type { CheckIn, ReactionKind } from "@/types/domain";
 import { useAppState } from "@/state/AppStateProvider";
 import { useAuth } from "@/state/AuthProvider";
@@ -120,12 +125,33 @@ export interface ReactionBarProps {
   readonly checkIn: CheckIn;
   readonly clubId?: string | null;
   readonly nowIsoOverride?: string | undefined;
-  readonly onToggleReaction?: ((kind: ReactionKind) => void) | undefined;
+  readonly onToggleReaction?: ((kind: ReactionKind) => void | Promise<boolean | void>) | undefined;
   readonly onOpenComments?: (() => void) | undefined;
 }
 
-function useReactionBarHandlers(props: ReactionBarProps) {
+function useOptimisticReactions(props: ReactionBarProps, activeId: string) {
   const { dispatch } = useAppState();
+  const [desired, setDesired] = useState<DesiredReactions>({});
+  const reactions = props.checkIn.reactions;
+  useEffect(() => {
+    setDesired((prev) => settleDesiredReactions(reactions, activeId, prev));
+  }, [reactions, activeId]);
+  const shown = applyOptimisticReactions(reactions, activeId, desired);
+  const run = async (kind: ReactionKind) => {
+    if (props.onToggleReaction === undefined) {
+      dispatch({ type: "toggle_reaction", checkInId: props.checkIn.id, kind });
+      return;
+    }
+    setDesired((prev) => ({ ...prev, [kind]: !shown[kind].includes(activeId) }));
+    const result = await props.onToggleReaction(kind);
+    if (result === false) {
+      setDesired((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== kind)));
+    }
+  };
+  return { shown, toggle: (kind: ReactionKind) => void run(kind) };
+}
+
+function useReactionBarHandlers(props: ReactionBarProps) {
   const auth = useAuth();
   const nowIso = useNowIso();
   const { openSheet } = useUi();
@@ -141,12 +167,12 @@ function useReactionBarHandlers(props: ReactionBarProps) {
     clubId,
     nowIso: props.nowIsoOverride ?? nowIso,
   });
+  const { shown, toggle } = useOptimisticReactions(props, activeId);
   return {
     activeId,
     canDispute,
-    toggle: (kind: ReactionKind) =>
-      props.onToggleReaction?.(kind) ??
-      dispatch({ type: "toggle_reaction", checkInId: props.checkIn.id, kind }),
+    shown,
+    toggle,
     openComments: () =>
       props.onOpenComments?.() ??
       openSheet({ kind: "comments", checkInId: props.checkIn.id, clubId }),
@@ -162,8 +188,8 @@ export function ReactionBar(props: ReactionBarProps) {
         <ReactionChip
           key={def.kind}
           def={def}
-          on={props.checkIn.reactions[def.kind].includes(handlers.activeId)}
-          count={props.checkIn.reactions[def.kind].length}
+          on={handlers.shown[def.kind].includes(handlers.activeId)}
+          count={handlers.shown[def.kind].length}
           onToggle={() => handlers.toggle(def.kind)}
         />
       ))}
