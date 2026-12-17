@@ -10,10 +10,14 @@ const PROVIDERS: readonly {
   readonly id: OAuthProvider;
   readonly label: string;
   readonly cls: string;
+  /** Providers not yet configured in Supabase stay hidden; flip to true once enabled there. */
+  readonly enabled: boolean;
 }[] = [
-  { id: "google", label: "Continue with Google", cls: "bg-white text-void" },
-  { id: "discord", label: "Continue with Discord", cls: "bg-[#5865F2] text-white" },
+  { id: "google", label: "Continue with Google", cls: "bg-white text-void", enabled: false },
+  { id: "discord", label: "Continue with Discord", cls: "bg-[#5865F2] text-white", enabled: true },
 ];
+
+const ENABLED_PROVIDERS = PROVIDERS.filter((p) => p.enabled);
 
 interface AuthPanelProps {
   readonly nextPath: string;
@@ -94,7 +98,7 @@ function OAuthButtonList({
 }) {
   return (
     <>
-      {PROVIDERS.map((p) => (
+      {ENABLED_PROVIDERS.map((p) => (
         <button
           key={p.id}
           type="button"
@@ -166,7 +170,7 @@ function EmailToggleSection({
   );
 }
 
-/** Shared sign-in/sign-up controls supporting Google, Discord, Email Magic Link & Password. */
+/** Shared sign-in/sign-up controls: enabled OAuth providers (see PROVIDERS), Email Magic Link & Password. */
 export function AuthPanel({
   nextPath,
   onAuthenticated,
