@@ -1,7 +1,7 @@
 "use client";
 
 import { Send } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { Club, Member, ReactionKind } from "@/types/domain";
 import { TimelineSkeleton } from "@/components/clubs/ClubSkeletons";
 import { ChipRow } from "@/components/ui/Controls";
@@ -218,7 +218,14 @@ function useTimelineTabController(clubId: string) {
   );
   const lastId = timeline.items.at(-1)?.id;
 
-  useEffect(() => {
+  const shownFilter = useRef(filter);
+  useLayoutEffect(() => {
+    if (shownFilter.current !== filter) {
+      shownFilter.current = filter;
+      const main = endRef.current?.closest("main");
+      if (main) main.scrollTop = 0;
+      return;
+    }
     if (filter !== "media") endRef.current?.scrollIntoView({ block: "end" });
   }, [lastId, filter]);
 
