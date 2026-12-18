@@ -1,13 +1,12 @@
 "use client";
 
-import { ArrowLeft, Camera, Crown, Link2, Plus, Settings, Share2, Sparkles } from "lucide-react";
-import Link from "next/link";
-import { useState } from "react";
+import { Crown, Plus, Sparkles } from "lucide-react";
+import { useRef, useState } from "react";
 import type { Club } from "@/types/domain";
 import { ChallengeCard } from "@/components/challenges/ChallengeCard";
 import { DexBrowser } from "@/components/dex/DexBrowser";
 import { TimelineTab } from "@/components/timeline/TimelineTab";
-import { buildClubInvitePath, isPhotoMandatory, type ClubDexItem } from "@/domain/club";
+import { buildClubInvitePath, type ClubDexItem } from "@/domain/club";
 import { useAuth } from "@/state/AuthProvider";
 import { activeMemberId, clubDetailToDexCells } from "@/state/clubs-state";
 import { flavorById } from "@/state/selectors";
@@ -15,7 +14,9 @@ import { useUi } from "@/state/UiProvider";
 import { useChallengesList } from "@/state/useChallenges";
 import { useClubDetail } from "@/state/useClubs";
 import { ClubLeaderboard } from "./ClubLeaderboard";
-import { ClubTabNav, type ClubTab } from "./ClubTabNav";
+import { ClubHeader } from "./ClubHeader";
+import type { ClubTab } from "./ClubTabNav";
+import { useClubExpand } from "./useClubExpand";
 
 function ClubChallenges({ club }: { readonly club: Club }) {
   const { openSheet } = useUi();
@@ -131,97 +132,13 @@ function copyInvite(url: string, onDone: (msg: string) => void) {
   );
 }
 
-function ClubHeaderActions({
-  onCopy,
-  onWrapped,
-  onSettings,
-}: {
-  readonly onCopy: () => void;
-  readonly onWrapped: () => void;
-  readonly onSettings: () => void;
-}) {
-  return (
-    <>
-      <button
-        type="button"
-        onClick={onCopy}
-        className="press flex items-center gap-1.5 rounded-full border border-volt/40 bg-volt/10 px-3 py-1.5 text-xs font-semibold text-volt"
-      >
-        <Link2 className="h-3.5 w-3.5" /> Invite
-      </button>
-      <button
-        type="button"
-        aria-label="Club Wrapped Recap"
-        onClick={onWrapped}
-        className="press rounded-full bg-carbon p-2 text-ink-muted hover:text-volt"
-      >
-        <Share2 className="h-4 w-4" />
-      </button>
-      <button
-        type="button"
-        aria-label="Club Settings"
-        onClick={onSettings}
-        className="press rounded-full bg-carbon p-2 text-ink-muted hover:text-ink"
-      >
-        <Settings className="h-4 w-4" />
-      </button>
-    </>
-  );
-}
-
-function ClubHeaderTitle({ club }: { readonly club: Club }) {
-  return (
-    <div className="min-w-0 flex-1">
-      <h1 className="truncate font-display text-2xl font-extrabold uppercase leading-none">
-        {club.name}
-      </h1>
-      <p className="metric mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-faint">
-        <span>
-          {club.memberIds.length} members • Code {club.inviteCode}
-        </span>
-        {isPhotoMandatory(club) && (
-          <span className="inline-flex items-center gap-0.5 text-volt">
-            • <Camera className="h-3 w-3" /> Photo required
-          </span>
-        )}
-      </p>
-    </div>
-  );
-}
-
-interface ClubHeaderProps {
-  readonly club: Club;
-  readonly tab: ClubTab;
-  readonly onTab: (tab: ClubTab) => void;
-  readonly onCopy: () => void;
-  readonly onWrapped: () => void;
-  readonly onSettings: () => void;
-}
-
-function ClubHeader({ club, tab, onTab, onCopy, onWrapped, onSettings }: ClubHeaderProps) {
-  return (
-    <header className="sticky top-0 z-20 border-b border-hairline/60 bg-void/90 pt-[max(env(safe-area-inset-top),12px)] backdrop-blur-xl">
-      <div className="flex items-center gap-2.5 px-4">
-        <Link
-          href="/clubs"
-          aria-label="Back to Clubs"
-          className="press rounded-full bg-carbon p-2 text-ink-muted hover:text-ink"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </Link>
-        <ClubHeaderTitle club={club} />
-        <ClubHeaderActions onCopy={onCopy} onWrapped={onWrapped} onSettings={onSettings} />
-      </div>
-      <ClubTabNav tab={tab} onTab={onTab} />
-    </header>
-  );
-}
-
 export function ClubView({ club }: { readonly club: Club }) {
   const { openSheet, showToast } = useUi();
   const [tab, setTab] = useState<ClubTab>("timeline");
+  const rootRef = useRef<HTMLDivElement>(null);
+  useClubExpand(club.id, rootRef);
   return (
-    <>
+    <div ref={rootRef} data-club-page className="min-h-full">
       <ClubHeader
         club={club}
         tab={tab}
@@ -236,6 +153,6 @@ export function ClubView({ club }: { readonly club: Club }) {
       {tab === "leaderboard" && <ClubLeaderboard club={club} />}
       {tab === "dex" && <ClubDexTab club={club} />}
       {tab === "challenges" && <ClubChallenges club={club} />}
-    </>
+    </div>
   );
 }

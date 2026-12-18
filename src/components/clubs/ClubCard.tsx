@@ -2,6 +2,7 @@
 
 import { Camera, ChevronRight, Crown, Users } from "lucide-react";
 import Link from "next/link";
+import { useRef, type MouseEvent } from "react";
 import type { Club, Member } from "@/types/domain";
 import { AvatarStack } from "@/components/ui/Avatar";
 import { ProgressBar } from "@/components/ui/Progress";
@@ -12,6 +13,8 @@ import { useAppState } from "@/state/AppStateProvider";
 import { useAuth } from "@/state/AuthProvider";
 import { previewClubDetail } from "@/state/clubs-state";
 import { useTodayKey } from "@/state/hooks";
+import { isPlainLeftClick } from "./club-transition";
+import { useClubTransition } from "./ClubTransitionProvider";
 
 function ClubDexBar({ dex }: { readonly dex: DexProgress }) {
   return (
@@ -96,14 +99,25 @@ function PreviewClubSummary({ club }: { readonly club: Club }) {
 
 export function ClubCard({ club }: { readonly club: Club }) {
   const auth = useAuth();
+  const { begin } = useClubTransition();
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || !isPlainLeftClick(event)) return;
+    begin(club.id, { card: event.currentTarget, title: titleRef.current });
+  };
   return (
     <Link
       href={`/clubs/${club.id}`}
+      onClick={onClick}
       className="card group block p-4 transition-all hover:-translate-y-0.5 hover:border-volt/40"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="truncate font-display text-2xl font-bold uppercase tracking-tight">
+          <h3
+            ref={titleRef}
+            data-club-title
+            className="truncate font-display text-2xl font-bold uppercase tracking-tight"
+          >
             {club.name}
           </h3>
           <p className="truncate text-xs text-ink-muted">{club.tagline}</p>

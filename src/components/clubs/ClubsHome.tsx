@@ -2,6 +2,7 @@
 
 import { ArrowRight, Globe2, KeyRound, Mail, Plus } from "lucide-react";
 import Link from "next/link";
+import { useLayoutEffect } from "react";
 import { TopBar } from "@/components/shell/TopBar";
 import { daysUntil } from "@/domain/time";
 import { useAuth } from "@/state/AuthProvider";
@@ -10,6 +11,7 @@ import { useUi } from "@/state/UiProvider";
 import { useChallengesList } from "@/state/useChallenges";
 import { useClubsList } from "@/state/useClubs";
 import { ClubCard } from "./ClubCard";
+import { useClubTransition } from "./ClubTransitionProvider";
 
 function CommunityBanner() {
   const nowIso = useNowIso();
@@ -98,8 +100,20 @@ function ClubsListBody() {
   );
 }
 
+/** Restores the list scroll position after the Club screen collapsed back into its card. */
+function useRestoreListScroll(): void {
+  const { consumeRestore } = useClubTransition();
+  useLayoutEffect(() => {
+    const top = consumeRestore();
+    if (top === null) return;
+    const main = document.querySelector("main");
+    if (main !== null) main.scrollTop = top;
+  }, [consumeRestore]);
+}
+
 export function ClubsHome() {
   const auth = useAuth();
+  useRestoreListScroll();
   return (
     <>
       <TopBar />

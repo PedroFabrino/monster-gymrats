@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
+import { ClubTransitionProvider } from "@/components/clubs/ClubTransitionProvider";
 import { AppShell } from "@/components/shell/AppShell";
 import { AnalyticsGatewayProvider } from "@/state/AnalyticsGatewayProvider";
 import { AppStateProvider } from "@/state/AppStateProvider";
@@ -44,7 +45,9 @@ export default function RootLayout({ children }: { readonly children: ReactNode 
                   <ClubGatewayProvider>
                     <NotificationGatewayProvider>
                       <UiProvider>
-                        <AppShell>{children}</AppShell>
+                        <ClubTransitionProvider>
+                          <AppShell>{children}</AppShell>
+                        </ClubTransitionProvider>
                       </UiProvider>
                     </NotificationGatewayProvider>
                   </ClubGatewayProvider>
