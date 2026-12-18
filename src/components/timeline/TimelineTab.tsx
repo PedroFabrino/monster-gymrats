@@ -3,7 +3,9 @@
 import { Send } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { Club, Member, ReactionKind } from "@/types/domain";
+import { TimelineSkeleton } from "@/components/clubs/ClubSkeletons";
 import { ChipRow } from "@/components/ui/Controls";
+import { RevealOnLoad } from "@/components/ui/RevealOnLoad";
 import { filterClubTimelineItems, type TimelineFilter } from "@/domain/timeline";
 import { flavorById } from "@/state/selectors";
 import {
@@ -235,9 +237,6 @@ function useTimelineTabController(clubId: string) {
 
 export function TimelineTab({ club }: { readonly club: Club }) {
   const ctrl = useTimelineTabController(club.id);
-  if (ctrl.timeline.mode === "loading") {
-    return <p className="px-4 pt-8 text-center text-sm text-ink-muted">Loading Club Timeline...</p>;
-  }
   if (ctrl.timeline.mode === "error") {
     return (
       <p role="alert" className="px-4 pt-8 text-center text-sm text-status-dispute">
@@ -245,6 +244,24 @@ export function TimelineTab({ club }: { readonly club: Club }) {
       </p>
     );
   }
+  return (
+    <RevealOnLoad
+      loading={ctrl.timeline.mode === "loading"}
+      skeleton={<TimelineSkeleton />}
+      label="Club Timeline"
+    >
+      <TimelineLoaded club={club} ctrl={ctrl} />
+    </RevealOnLoad>
+  );
+}
+
+function TimelineLoaded({
+  club,
+  ctrl,
+}: {
+  readonly club: Club;
+  readonly ctrl: ReturnType<typeof useTimelineTabController>;
+}) {
   return (
     <div className="pt-3">
       <div className="px-4">

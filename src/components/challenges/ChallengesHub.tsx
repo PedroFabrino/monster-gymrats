@@ -9,8 +9,10 @@ import { activeMemberIdOrDemo } from "@/state/clubs-state";
 import { useChallengesList } from "@/state/useChallenges";
 import { useClubsList } from "@/state/useClubs";
 import { useUi } from "@/state/UiProvider";
+import { RevealOnLoad } from "@/components/ui/RevealOnLoad";
 import { SlidingIndicator } from "@/components/ui/SlidingIndicator";
 import { ChallengeCard } from "./ChallengeCard";
+import { ChallengeListSkeleton } from "./ChallengeSkeletons";
 
 const TABS: readonly { readonly value: ChallengeScope; readonly label: string }[] = [
   { value: "club", label: "Club" },
@@ -73,23 +75,24 @@ function ChallengesListBody({
       </p>
     );
   }
-  if (loading)
-    return <p className="py-10 text-center text-sm text-ink-muted">Loading Challenges...</p>;
-  if (challenges.length === 0) {
-    return (
-      <p className="py-10 text-center text-sm text-ink-muted">No Challenges here yet. Start one!</p>
-    );
-  }
   return (
-    <>
-      {challenges.map((c) => (
-        <ChallengeCard
-          key={c.id}
-          challenge={c}
-          clubName={c.clubId === null ? undefined : clubNames.get(c.clubId)}
-        />
-      ))}
-    </>
+    <RevealOnLoad loading={loading} skeleton={<ChallengeListSkeleton />} label="Challenges">
+      {challenges.length === 0 ? (
+        <p className="py-10 text-center text-sm text-ink-muted">
+          No Challenges here yet. Start one!
+        </p>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {challenges.map((c) => (
+            <ChallengeCard
+              key={c.id}
+              challenge={c}
+              clubName={c.clubId === null ? undefined : clubNames.get(c.clubId)}
+            />
+          ))}
+        </div>
+      )}
+    </RevealOnLoad>
   );
 }
 

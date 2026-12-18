@@ -4,6 +4,7 @@ import { ArrowRight, Globe2, KeyRound, Mail, Plus } from "lucide-react";
 import Link from "next/link";
 import { useLayoutEffect } from "react";
 import { TopBar } from "@/components/shell/TopBar";
+import { RevealOnLoad } from "@/components/ui/RevealOnLoad";
 import { daysUntil } from "@/domain/time";
 import { useAuth } from "@/state/AuthProvider";
 import { useNowIso } from "@/state/hooks";
@@ -11,6 +12,7 @@ import { useUi } from "@/state/UiProvider";
 import { useChallengesList } from "@/state/useChallenges";
 import { useClubsList } from "@/state/useClubs";
 import { ClubCard } from "./ClubCard";
+import { ClubListSkeleton } from "./ClubSkeletons";
 import { useClubTransition } from "./ClubTransitionProvider";
 
 function CommunityBanner() {
@@ -76,12 +78,13 @@ function ClubsListBody() {
       </p>
     );
   }
-  if (clubsState.mode === "loading") {
-    return <p className="py-6 text-center text-sm text-ink-muted">Loading Clubs...</p>;
-  }
   const clubs = clubsState.mode === "ready" ? clubsState.data : [];
   return (
-    <>
+    <RevealOnLoad
+      loading={clubsState.mode === "loading"}
+      skeleton={<ClubListSkeleton />}
+      label="Clubs"
+    >
       <div className="flex items-center justify-between pt-2">
         <h2 className="eyebrow">Your Clubs • {clubs.length}</h2>
       </div>
@@ -96,7 +99,7 @@ function ClubsListBody() {
           ))}
         </div>
       )}
-    </>
+    </RevealOnLoad>
   );
 }
 

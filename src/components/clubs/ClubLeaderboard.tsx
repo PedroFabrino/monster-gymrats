@@ -4,6 +4,7 @@ import { Crown } from "lucide-react";
 import { useState } from "react";
 import type { Club, Member, TimeWindow } from "@/types/domain";
 import { Segmented, Toggle } from "@/components/ui/Controls";
+import { RevealOnLoad } from "@/components/ui/RevealOnLoad";
 import { ProgressBar } from "@/components/ui/Progress";
 import { RankRow } from "@/components/ui/RankRow";
 import type { ClubDetailView, ClubFlavorCountItem } from "@/domain/club";
@@ -12,6 +13,7 @@ import { useAuth } from "@/state/AuthProvider";
 import { activeMemberId } from "@/state/clubs-state";
 import { flavorById } from "@/state/selectors";
 import { useClubDetail } from "@/state/useClubs";
+import { LeaderboardSkeleton } from "./ClubSkeletons";
 
 const WINDOWS: readonly { readonly value: TimeWindow; readonly label: string }[] = (
   ["all", "year", "month", "week"] as const
@@ -141,10 +143,30 @@ function LeaderboardMembers({
   );
 }
 
+function LeaderboardLoaded({
+  detail,
+  meId,
+}: {
+  readonly detail: ClubDetailView;
+  readonly meId: string;
+}) {
+  const [offBrand, setOffBrand] = useState(false);
+  return (
+    <div className="flex flex-col gap-5">
+      <LeaderboardMembers detail={detail} meId={meId} />
+      <FlavorBreakdown
+        flavors={offBrand ? detail.offBrandFlavorCounts : detail.flavorCounts}
+        members={detail.members}
+        offBrand={offBrand}
+        onToggleOffBrand={() => setOffBrand((v) => !v)}
+      />
+    </div>
+  );
+}
+
 export function ClubLeaderboard({ club }: { readonly club: Club }) {
   const auth = useAuth();
   const [window, setWindow] = useState<TimeWindow>("month");
-  const [offBrand, setOffBrand] = useState(false);
   const detailState = useClubDetail(club.id, window);
   const meId = activeMemberId({
     configured: auth.configured,
@@ -152,29 +174,20 @@ export function ClubLeaderboard({ club }: { readonly club: Club }) {
     userId: auth.user?.id ?? null,
   });
 
-  if (detailState.mode === "loading") {
-    return <p className="px-4 pt-8 text-center text-sm text-ink-muted">Loading standings...</p>;
-  }
-  if (detailState.mode !== "ready") {
+  if (detailState.mode !== "ready" && detailState.mode !== "loading") {
     return (
       <p role="alert" className="px-4 pt-8 text-center text-sm text-status-dispute">
         {detailState.mode === "error" ? detailState.message : "Unable to load standings"}
       </p>
     );
   }
-  const detail = detailState.data;
-  const flavorList = offBrand ? detail.offBrandFlavorCounts : detail.flavorCounts;
-
+  const detail = detailState.mode === "ready" ? detailState.data : null;
   return (
     <div className="flex flex-col gap-5 px-4 pt-4">
       <Segmented options={WINDOWS} value={window} onChange={setWindow} />
-      <LeaderboardMembers detail={detail} meId={meId} />
-      <FlavorBreakdown
-        flavors={flavorList}
-        members={detail.members}
-        offBrand={offBrand}
-        onToggleOffBrand={() => setOffBrand((v) => !v)}
-      />
+      <RevealOnLoad loading={detail === null} skeleton={<LeaderboardSkeleton />} label="standings">
+        {detail !== null && <LeaderboardLoaded detail={detail} meId={meId} />}
+      </RevealOnLoad>
     </div>
   );
 }

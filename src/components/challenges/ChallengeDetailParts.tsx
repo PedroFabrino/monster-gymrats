@@ -13,6 +13,7 @@ import { daysUntil, formatDateRange } from "@/domain/time";
 import { RankRow } from "@/components/ui/RankRow";
 import type { Challenge, Club, Member } from "@/types/domain";
 import { BrandRulePill, CapPill } from "./ChallengeCard";
+import { ChallengeDetailSkeleton, ChallengeStandingsSkeleton } from "./ChallengeSkeletons";
 
 const ORDINAL = ["1st", "2nd", "3rd"];
 
@@ -251,6 +252,23 @@ export function ChallengeDetailBody(input: {
           onToggleClub={input.onToggleClub}
         />
       )}
+    </div>
+  );
+}
+
+/** Known fields (when available) followed by skeletons while the detail loads. */
+export function ChallengeLoadingPreview({
+  preview,
+  nowIso,
+}: {
+  readonly preview: Challenge | undefined;
+  readonly nowIso: string;
+}) {
+  if (preview === undefined) return <ChallengeDetailSkeleton />;
+  return (
+    <div className="flex flex-col gap-4">
+      <ChallengeOverview challenge={preview} nowIso={nowIso} />
+      <ChallengeStandingsSkeleton />
     </div>
   );
 }

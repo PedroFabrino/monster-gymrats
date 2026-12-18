@@ -96,7 +96,9 @@ export function ChallengeCard({
   return (
     <button
       type="button"
-      onClick={() => openSheet({ kind: "challenge", challengeId: challenge.id })}
+      onClick={() =>
+        openSheet({ kind: "challenge", challengeId: challenge.id, preview: challenge })
+      }
       className="card press block w-full p-4 text-left transition-colors hover:border-volt/40"
     >
       <ChallengeCardHeader challenge={challenge} clubName={resolvedClubName} />

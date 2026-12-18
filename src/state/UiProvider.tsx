@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import type { WrappedPeriod } from "@/domain/recap";
+import type { Challenge } from "@/types/domain";
 
 export type SheetRoute =
   | { readonly kind: "check_in" }
@@ -16,7 +17,12 @@ export type SheetRoute =
   | { readonly kind: "challenge_recap"; readonly challengeId: string }
   | { readonly kind: "comments"; readonly checkInId: string; readonly clubId?: string | null }
   | { readonly kind: "dispute"; readonly checkInId: string; readonly clubId?: string | null }
-  | { readonly kind: "challenge"; readonly challengeId: string }
+  | {
+      readonly kind: "challenge";
+      readonly challengeId: string;
+      /** Known fields shown while the detail loads. */
+      readonly preview?: Challenge;
+    }
   | { readonly kind: "create_challenge"; readonly clubId: string | null }
   | { readonly kind: "notifications" }
   | { readonly kind: "create_club" }

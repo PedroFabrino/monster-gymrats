@@ -3,8 +3,9 @@
 import { Trophy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { BrowserChallengeGateway } from "@/application/ports";
-import type { Club } from "@/types/domain";
+import type { Challenge, Club } from "@/types/domain";
 import type { ClubVsClubMode } from "@/domain/scoring";
+import { RevealOnLoad } from "@/components/ui/RevealOnLoad";
 import { Sheet } from "@/components/ui/Sheet";
 import { useAppState } from "@/state/AppStateProvider";
 import { useAuth } from "@/state/AuthProvider";
@@ -14,7 +15,8 @@ import { useNowIso } from "@/state/hooks";
 import { useChallengeDetail } from "@/state/useChallenges";
 import { useClubsList } from "@/state/useClubs";
 import { useUi } from "@/state/UiProvider";
-import { ChallengeDetailBody } from "./ChallengeDetailParts";
+import { buildSheetTitle } from "./challenge-sheet-title";
+import { ChallengeDetailBody, ChallengeLoadingPreview } from "./ChallengeDetailParts";
 import { useChallengeCompletionDispatch } from "./useChallengeCompletionDispatch";
 
 type View = "individual" | ClubVsClubMode;
@@ -117,21 +119,7 @@ function useChallengeEnrollmentController(challengeId: string) {
   return { busyKey, actionError, runEnrollment };
 }
 
-function buildSheetTitle(
-  detailState: ReturnType<typeof useChallengeDetail>,
-  clubs: readonly Club[],
-): { readonly title: string; readonly subtitle: string } {
-  if (detailState.mode === "loading") return { title: "Challenge", subtitle: "Loading..." };
-  if (detailState.mode !== "ready") return { title: "Challenge", subtitle: "Unavailable" };
-  const { challenge } = detailState.data;
-  if (challenge.scope === "community") {
-    return { title: challenge.name, subtitle: "Community Challenge" };
-  }
-  const club = clubs.find((c) => c.id === challenge.clubId);
-  return { title: challenge.name, subtitle: `${club?.name ?? "Club"} Challenge` };
-}
-
-function useChallengeSheetModel(challengeId: string) {
+function useChallengeSheetModel(challengeId: string, preview: Challenge | undefined) {
   const auth = useAuth();
   const nowIso = useNowIso();
   const detailState = useChallengeDetail(challengeId);
@@ -143,9 +131,15 @@ function useChallengeSheetModel(challengeId: string) {
   });
   const clubs = clubsState.mode === "ready" ? clubsState.data : [];
   const detail = detailState.mode === "ready" ? detailState.data : null;
-  const header = buildSheetTitle(detailState, clubs);
+  const header = buildSheetTitle({
+    mode: detailState.mode,
+    challenge: detail?.challenge ?? null,
+    preview,
+    clubs,
+  });
   return {
     nowIso,
+    preview,
     detailState,
     detail,
     header,
@@ -163,9 +157,6 @@ function ChallengeSheetContent(input: {
   readonly onView: (v: View) => void;
 }) {
   const { model, ctrl } = input;
-  if (model.detailState.mode === "loading") {
-    return <p className="py-8 text-center text-sm text-ink-muted">Loading standings...</p>;
-  }
   if (model.detailState.mode === "error") {
     return (
       <p role="alert" className="py-8 text-center text-sm text-status-dispute">
@@ -173,21 +164,29 @@ function ChallengeSheetContent(input: {
       </p>
     );
   }
-  if (model.detail === null) return null;
+  const loading = model.detail === null;
   return (
-    <ChallengeDetailBody
-      detail={model.detail}
-      nowIso={model.nowIso}
-      view={input.view}
-      meId={model.meId}
-      canEnrollClubs={model.canEnrollClubs}
-      myClubIds={model.myClubIds}
-      adminClubs={model.adminClubs}
-      busyClubId={ctrl.busyKey !== "self" ? ctrl.busyKey : null}
-      actionError={ctrl.actionError}
-      onView={input.onView}
-      onToggleClub={(clubId, enrolled) => void ctrl.runEnrollment({ clubId, enrolled })}
-    />
+    <RevealOnLoad
+      loading={loading}
+      skeleton={<ChallengeLoadingPreview preview={model.preview} nowIso={model.nowIso} />}
+      label="standings"
+    >
+      {model.detail !== null && (
+        <ChallengeDetailBody
+          detail={model.detail}
+          nowIso={model.nowIso}
+          view={input.view}
+          meId={model.meId}
+          canEnrollClubs={model.canEnrollClubs}
+          myClubIds={model.myClubIds}
+          adminClubs={model.adminClubs}
+          busyClubId={ctrl.busyKey !== "self" ? ctrl.busyKey : null}
+          actionError={ctrl.actionError}
+          onView={input.onView}
+          onToggleClub={(clubId, enrolled) => void ctrl.runEnrollment({ clubId, enrolled })}
+        />
+      )}
+    </RevealOnLoad>
   );
 }
 
@@ -224,14 +223,16 @@ function shouldDispatchCompletion(
 
 export function ChallengeDetailSheet({
   challengeId,
+  preview,
   onClose,
 }: {
   readonly challengeId: string;
+  readonly preview?: Challenge | undefined;
   readonly onClose: () => void;
 }) {
   const { openSheet } = useUi();
   const [view, setView] = useState<View>("individual");
-  const model = useChallengeSheetModel(challengeId);
+  const model = useChallengeSheetModel(challengeId, preview);
   const ctrl = useChallengeEnrollmentController(challengeId);
   useChallengeCompletionDispatch({
     challengeId,

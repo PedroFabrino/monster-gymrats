@@ -46,7 +46,9 @@ const RENDERERS: SheetRendererMap = {
   dispute: (s, onClose) => (
     <DisputeSheet checkInId={s.checkInId} clubId={s.clubId ?? null} onClose={onClose} />
   ),
-  challenge: (s, onClose) => <ChallengeDetailSheet challengeId={s.challengeId} onClose={onClose} />,
+  challenge: (s, onClose) => (
+    <ChallengeDetailSheet challengeId={s.challengeId} preview={s.preview} onClose={onClose} />
+  ),
   create_challenge: (s, onClose) => <CreateChallengeSheet clubId={s.clubId} onClose={onClose} />,
   notifications: (_, onClose) => <NotificationsSheet onClose={onClose} />,
   create_club: (_, onClose) => <CreateClubSheet onClose={onClose} />,

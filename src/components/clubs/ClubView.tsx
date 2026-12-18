@@ -4,9 +4,11 @@ import { Crown, Plus, Sparkles } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Club } from "@/types/domain";
 import { ChallengeCard } from "@/components/challenges/ChallengeCard";
+import { ChallengeListSkeleton } from "@/components/challenges/ChallengeSkeletons";
 import { DexBrowser } from "@/components/dex/DexBrowser";
+import { RevealOnLoad } from "@/components/ui/RevealOnLoad";
 import { TimelineTab } from "@/components/timeline/TimelineTab";
-import { buildClubInvitePath, type ClubDexItem } from "@/domain/club";
+import { buildClubInvitePath, type ClubDetailView, type ClubDexItem } from "@/domain/club";
 import { useAuth } from "@/state/AuthProvider";
 import { activeMemberId, clubDetailToDexCells } from "@/state/clubs-state";
 import { flavorById } from "@/state/selectors";
@@ -15,6 +17,7 @@ import { useChallengesList } from "@/state/useChallenges";
 import { useClubDetail } from "@/state/useClubs";
 import { ClubLeaderboard } from "./ClubLeaderboard";
 import { ClubHeader } from "./ClubHeader";
+import { DexSkeleton } from "./ClubSkeletons";
 import type { ClubTab } from "./ClubTabNav";
 import { useClubExpand } from "./useClubExpand";
 
@@ -39,15 +42,22 @@ function ClubChallenges({ club }: { readonly club: Club }) {
           {challengesState.message}
         </p>
       )}
-      {challengesState.mode === "loading" && (
-        <p className="py-6 text-center text-sm text-ink-muted">Loading Challenges...</p>
-      )}
-      {list.map((c) => (
-        <ChallengeCard key={c.id} challenge={c} clubName={club.name} />
-      ))}
-      {challengesState.mode === "ready" && list.length === 0 && (
-        <p className="py-8 text-center text-sm text-ink-muted">No Challenges in this Club yet.</p>
-      )}
+      <RevealOnLoad
+        loading={challengesState.mode === "loading"}
+        skeleton={<ChallengeListSkeleton count={2} />}
+        label="Challenges"
+      >
+        <div className="flex flex-col gap-3">
+          {list.map((c) => (
+            <ChallengeCard key={c.id} challenge={c} clubName={club.name} />
+          ))}
+          {challengesState.mode === "ready" && list.length === 0 && (
+            <p className="py-8 text-center text-sm text-ink-muted">
+              No Challenges in this Club yet.
+            </p>
+          )}
+        </div>
+      </RevealOnLoad>
     </div>
   );
 }
@@ -93,17 +103,30 @@ function ClubDexTab({ club }: { readonly club: Club }) {
     authStatus: auth.status,
     userId: auth.user?.id ?? null,
   });
-  if (detailState.mode === "loading") {
-    return <p className="px-4 pt-8 text-center text-sm text-ink-muted">Loading Club Dex...</p>;
-  }
-  if (detailState.mode !== "ready") {
+  if (detailState.mode !== "ready" && detailState.mode !== "loading") {
     return (
       <p role="alert" className="px-4 pt-8 text-center text-sm text-status-dispute">
         {detailState.mode === "error" ? detailState.message : "Unable to load Club Dex"}
       </p>
     );
   }
-  const detail = detailState.data;
+  const detail = detailState.mode === "ready" ? detailState.data : null;
+  return (
+    <RevealOnLoad loading={detail === null} skeleton={<DexSkeleton />} label="Club Dex">
+      {detail !== null && <ClubDexContent club={club} detail={detail} meId={meId} />}
+    </RevealOnLoad>
+  );
+}
+
+function ClubDexContent({
+  club,
+  detail,
+  meId,
+}: {
+  readonly club: Club;
+  readonly detail: ClubDetailView;
+  readonly meId: string;
+}) {
   const cells = clubDetailToDexCells(detail, meId);
   const memberName = (id: string) =>
     detail.members.find((m) => m.id === id)?.displayName ?? "Member";

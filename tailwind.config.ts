@@ -46,6 +46,7 @@ const config: Config = {
           from: { transform: "translateY(-12px)", opacity: "0" },
           to: { transform: "translateY(0)", opacity: "1" },
         },
+        shimmer: { from: { backgroundPosition: "200% 0" }, to: { backgroundPosition: "-200% 0" } },
       },
       animation: {
         "sheet-up": "sheet-up 320ms cubic-bezier(0.22, 1, 0.36, 1)",
@@ -53,6 +54,7 @@ const config: Config = {
         "pop-in": "pop-in 240ms cubic-bezier(0.22, 1, 0.36, 1)",
         scan: "scan 1.6s ease-in-out infinite",
         "toast-in": "toast-in 220ms ease-out",
+        shimmer: "shimmer 1.8s linear infinite",
       },
     },
   },
