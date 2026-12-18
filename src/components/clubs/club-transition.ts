@@ -106,3 +106,12 @@ export interface ClickLike {
 export function isPlainLeftClick(click: ClickLike): boolean {
   return click.button === 0 && !click.metaKey && !click.ctrlKey && !click.shiftKey && !click.altKey;
 }
+
+/** Scroll offset for the collapse overlay: main's scroll minus whatever sits above the Club root. */
+export function overlayScrollTop(input: {
+  readonly mainScrollTop: number;
+  readonly rootOffsetTop: number;
+}): number {
+  const value = input.mainScrollTop - input.rootOffsetTop;
+  return Number.isFinite(value) ? Math.max(0, value) : 0;
+}

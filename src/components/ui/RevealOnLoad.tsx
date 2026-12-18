@@ -65,11 +65,9 @@ export function RevealOnLoad({ loading, skeleton, children, label }: RevealOnLoa
 
   return (
     <div className={revealing ? "relative overflow-hidden" : undefined} aria-busy={loading}>
-      {loading && (
-        <span role="status" className="sr-only">
-          Loading{label === undefined ? "" : ` ${label}`}
-        </span>
-      )}
+      <span role="status" className="sr-only">
+        {loading ? `Loading${label === undefined ? "" : ` ${label}`}` : ""}
+      </span>
       {!loading && <div ref={contentRef}>{children}</div>}
       {(loading || revealing) && (
         <div

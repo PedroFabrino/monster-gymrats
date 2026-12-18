@@ -150,6 +150,10 @@ function useChallengeSheetModel(challengeId: string, preview: Challenge | undefi
   };
 }
 
+function isDetailInactive(mode: string): boolean {
+  return mode === "unauthenticated" || mode === "preview";
+}
+
 function ChallengeSheetContent(input: {
   readonly model: ReturnType<typeof useChallengeSheetModel>;
   readonly view: View;
@@ -157,6 +161,7 @@ function ChallengeSheetContent(input: {
   readonly onView: (v: View) => void;
 }) {
   const { model, ctrl } = input;
+  if (isDetailInactive(model.detailState.mode)) return null;
   if (model.detailState.mode === "error") {
     return (
       <p role="alert" className="py-8 text-center text-sm text-status-dispute">
@@ -164,7 +169,7 @@ function ChallengeSheetContent(input: {
       </p>
     );
   }
-  const loading = model.detail === null;
+  const loading = model.detailState.mode === "loading";
   return (
     <RevealOnLoad
       loading={loading}

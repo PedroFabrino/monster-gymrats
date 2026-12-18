@@ -41,6 +41,13 @@ function useUnderline(activeIdx: number) {
     return () => window.removeEventListener("resize", update);
   }, [update]);
 
+  useEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(update);
+    buttons.current.forEach((b) => b !== null && observer.observe(b));
+    return () => observer.disconnect();
+  }, [update]);
+
   return { buttons, rect, animate };
 }
 

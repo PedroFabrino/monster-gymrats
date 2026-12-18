@@ -3,7 +3,7 @@
 import { ArrowLeft, Camera, Link2, Settings, Share2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { MouseEvent } from "react";
+import { useEffect, type MouseEvent } from "react";
 import type { Club } from "@/types/domain";
 import { isPhotoMandatory } from "@/domain/club";
 import { isPlainLeftClick } from "./club-transition";
@@ -76,6 +76,9 @@ function ClubHeaderTitle({ club }: { readonly club: Club }) {
 function useBackToClubs(clubId: string) {
   const router = useRouter();
   const { peek, requestRestore } = useClubTransition();
+  useEffect(() => {
+    router.prefetch("/clubs");
+  }, [router]);
   return (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.defaultPrevented || !isPlainLeftClick(event)) return;
     const record = peek(clubId);
@@ -84,7 +87,7 @@ function useBackToClubs(clubId: string) {
     if (!startCollapse(root, record)) return;
     event.preventDefault();
     requestRestore(record.listScrollTop);
-    router.push("/clubs");
+    router.push("/clubs", { scroll: false });
   };
 }
 

@@ -4,6 +4,7 @@ import {
   COLLAPSE_MS,
   VOID_COLOR,
   clipInset,
+  overlayScrollTop,
   collapseKeyframes,
 } from "./club-transition";
 import type { ClubTransitionRecord } from "./ClubTransitionProvider";
@@ -31,7 +32,11 @@ function buildOverlay(root: HTMLElement, main: HTMLElement): HTMLElement | null 
   clone.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
   overlay.appendChild(clone);
   host.appendChild(overlay);
-  overlay.scrollTop = main.scrollTop;
+  overlay.style.paddingBottom = getComputedStyle(main).paddingBottom;
+  overlay.scrollTop = overlayScrollTop({
+    mainScrollTop: main.scrollTop,
+    rootOffsetTop: root.offsetTop,
+  });
   return overlay;
 }
 
@@ -47,7 +52,12 @@ export function startCollapse(root: HTMLElement, record: ClubTransitionRecord): 
   if (overlay === null) return false;
   const frame = { x: 0, y: 0, width: main.clientWidth, height: main.clientHeight };
   const clip = clipInset(record.cardRect, frame, CARD_RADIUS_PX);
-  const remove = () => overlay.remove();
+  const prevVisibility = root.style.visibility;
+  root.style.visibility = "hidden";
+  const remove = () => {
+    overlay.remove();
+    if (root.isConnected) root.style.visibility = prevVisibility;
+  };
   const animation = animateElement(overlay, collapseKeyframes(clip), {
     duration: COLLAPSE_MS,
     easing: "cubic-bezier(0.22, 1, 0.36, 1)",

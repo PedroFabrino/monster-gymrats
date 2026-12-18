@@ -4,7 +4,9 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ClubView } from "@/components/clubs/ClubView";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { useClubDetail, useClubsList } from "@/state/useClubs";
+import { resolveClubPage } from "./club-page-state";
 
 function ClubNotFound({ message }: { readonly message: string }) {
   return (
@@ -30,8 +32,8 @@ function ClubHeaderSkeleton() {
           <ArrowLeft className="h-4 w-4" />
         </Link>
         <div className="flex-1 space-y-2">
-          <div className="h-6 w-2/3 animate-pulse rounded bg-carbon" />
-          <div className="h-3 w-1/2 animate-pulse rounded bg-carbon" />
+          <Skeleton className="h-6 w-2/3" />
+          <Skeleton className="h-3 w-1/2" />
         </div>
       </div>
     </div>
@@ -45,14 +47,9 @@ export default function ClubPage() {
   const detailState = useClubDetail(clubId, "month");
   const listed =
     clubsState.mode === "ready" ? clubsState.data.find((c) => c.id === clubId) : undefined;
-  const club = listed ?? (detailState.mode === "ready" ? detailState.data.club : undefined);
+  const page = resolveClubPage({ listed, detailState });
 
-  if (club !== undefined && detailState.mode !== "error")
-    return <ClubView key={club.id} club={club} />;
-  if (detailState.mode === "loading") return <ClubHeaderSkeleton />;
-  const message =
-    detailState.mode === "error"
-      ? detailState.message
-      : "Sign in to view this Club or check your invite link.";
-  return <ClubNotFound message={message} />;
+  if (page.kind === "view") return <ClubView key={page.club.id} club={page.club} />;
+  if (page.kind === "loading") return <ClubHeaderSkeleton />;
+  return <ClubNotFound message={page.message} />;
 }

@@ -6,6 +6,7 @@ import {
   fadeInKeyframes,
   flipDelta,
   isPlainLeftClick,
+  overlayScrollTop,
   relativeRect,
   titleKeyframes,
   FALLBACK_INSET,
@@ -95,5 +96,17 @@ describe("isPlainLeftClick", () => {
     expect(isPlainLeftClick({ ...base, metaKey: true })).toBe(false);
     expect(isPlainLeftClick({ ...base, shiftKey: true })).toBe(false);
     expect(isPlainLeftClick({ ...base, button: 1 })).toBe(false);
+  });
+});
+
+describe("overlayScrollTop", () => {
+  it("subtracts content above the Club root", () => {
+    expect(overlayScrollTop({ mainScrollTop: 300, rootOffsetTop: 60 })).toBe(240);
+  });
+  it("clamps to zero when scrolled less than the offset", () => {
+    expect(overlayScrollTop({ mainScrollTop: 20, rootOffsetTop: 60 })).toBe(0);
+  });
+  it("returns zero for non-finite input", () => {
+    expect(overlayScrollTop({ mainScrollTop: Number.NaN, rootOffsetTop: 0 })).toBe(0);
   });
 });

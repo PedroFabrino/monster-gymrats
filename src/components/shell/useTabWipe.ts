@@ -18,11 +18,11 @@ function runWipe(
   el: HTMLElement | null | undefined,
   role: WipeRole,
   direction: WipeDirection,
-): void {
+): Animation | null {
   const frames = wipeKeyframes({ role, direction });
-  if (frames === null) return;
+  if (frames === null) return null;
   const entering = role === "entering";
-  animateElement(el ?? null, [{ clipPath: frames.from }, { clipPath: frames.to }], {
+  return animateElement(el ?? null, [{ clipPath: frames.from }, { clipPath: frames.to }], {
     duration: entering ? ENTERING_MS : LEAVING_MS,
     delay: entering ? ENTERING_DELAY_MS : 0,
     easing: WIPE_EASING,
@@ -34,14 +34,25 @@ function runWipe(
 export function useTabWipe(pathname: string): (idx: number) => (el: HTMLElement | null) => void {
   const layers = useRef<(HTMLElement | null)[]>([]);
   const prevIdx = useRef<number | null>(tabIndexForPath(pathname));
+  const running = useRef<(Animation | null)[]>([]);
+
+  useLayoutEffect(() => {
+    const active = running.current;
+    return () => active.forEach((a) => a?.cancel());
+  }, []);
 
   useLayoutEffect(() => {
     const next = tabIndexForPath(pathname);
     const prev = prevIdx.current;
     prevIdx.current = next;
     const direction = wipeDirection(prev, next);
-    if (prev !== null) runWipe(layers.current[prev], "leaving", direction);
-    if (next !== null) runWipe(layers.current[next], "entering", direction);
+    const start = (idx: number | null, role: WipeRole) => {
+      if (idx === null) return;
+      running.current[idx]?.cancel();
+      running.current[idx] = runWipe(layers.current[idx], role, direction);
+    };
+    start(prev, "leaving");
+    start(next, "entering");
   }, [pathname]);
 
   return useCallback(

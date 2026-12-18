@@ -146,11 +146,14 @@ function LeaderboardMembers({
 function LeaderboardLoaded({
   detail,
   meId,
+  offBrand,
+  onToggleOffBrand,
 }: {
   readonly detail: ClubDetailView;
   readonly meId: string;
+  readonly offBrand: boolean;
+  readonly onToggleOffBrand: () => void;
 }) {
-  const [offBrand, setOffBrand] = useState(false);
   return (
     <div className="flex flex-col gap-5">
       <LeaderboardMembers detail={detail} meId={meId} />
@@ -158,7 +161,7 @@ function LeaderboardLoaded({
         flavors={offBrand ? detail.offBrandFlavorCounts : detail.flavorCounts}
         members={detail.members}
         offBrand={offBrand}
-        onToggleOffBrand={() => setOffBrand((v) => !v)}
+        onToggleOffBrand={onToggleOffBrand}
       />
     </div>
   );
@@ -167,6 +170,7 @@ function LeaderboardLoaded({
 export function ClubLeaderboard({ club }: { readonly club: Club }) {
   const auth = useAuth();
   const [window, setWindow] = useState<TimeWindow>("month");
+  const [offBrand, setOffBrand] = useState(false);
   const detailState = useClubDetail(club.id, window);
   const meId = activeMemberId({
     configured: auth.configured,
@@ -186,7 +190,14 @@ export function ClubLeaderboard({ club }: { readonly club: Club }) {
     <div className="flex flex-col gap-5 px-4 pt-4">
       <Segmented options={WINDOWS} value={window} onChange={setWindow} />
       <RevealOnLoad loading={detail === null} skeleton={<LeaderboardSkeleton />} label="standings">
-        {detail !== null && <LeaderboardLoaded detail={detail} meId={meId} />}
+        {detail !== null && (
+          <LeaderboardLoaded
+            detail={detail}
+            meId={meId}
+            offBrand={offBrand}
+            onToggleOffBrand={() => setOffBrand((v) => !v)}
+          />
+        )}
       </RevealOnLoad>
     </div>
   );
