@@ -15,15 +15,7 @@ import { useUi } from "@/state/UiProvider";
 import { useChallengesList } from "@/state/useChallenges";
 import { useClubDetail } from "@/state/useClubs";
 import { ClubLeaderboard } from "./ClubLeaderboard";
-
-type ClubTab = "timeline" | "leaderboard" | "dex" | "challenges";
-
-const TABS: readonly { readonly value: ClubTab; readonly label: string }[] = [
-  { value: "timeline", label: "Timeline" },
-  { value: "leaderboard", label: "Leaderboard" },
-  { value: "dex", label: "Club Flavor Dex" },
-  { value: "challenges", label: "Challenges" },
-];
+import { ClubTabNav, type ClubTab } from "./ClubTabNav";
 
 function ClubChallenges({ club }: { readonly club: Club }) {
   const { openSheet } = useUi();
@@ -136,31 +128,6 @@ function copyInvite(url: string, onDone: (msg: string) => void) {
   navigator.clipboard.writeText(url).then(
     () => onDone("Invite link copied"),
     () => onDone(`Invite link: ${url}`),
-  );
-}
-
-function ClubTabNav({
-  tab,
-  onTab,
-}: {
-  readonly tab: ClubTab;
-  readonly onTab: (tab: ClubTab) => void;
-}) {
-  return (
-    <nav className="no-scrollbar mt-3 flex gap-5 overflow-x-auto px-4" role="tablist">
-      {TABS.map((t) => (
-        <button
-          key={t.value}
-          type="button"
-          role="tab"
-          aria-selected={tab === t.value}
-          onClick={() => onTab(t.value)}
-          className={`shrink-0 border-b-2 pb-2.5 text-sm font-semibold transition-colors ${tab === t.value ? "border-volt text-ink" : "border-transparent text-ink-faint hover:text-ink-muted"}`}
-        >
-          {t.label}
-        </button>
-      ))}
-    </nav>
   );
 }
 

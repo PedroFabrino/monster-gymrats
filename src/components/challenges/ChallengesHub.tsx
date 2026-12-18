@@ -9,6 +9,7 @@ import { activeMemberIdOrDemo } from "@/state/clubs-state";
 import { useChallengesList } from "@/state/useChallenges";
 import { useClubsList } from "@/state/useClubs";
 import { useUi } from "@/state/UiProvider";
+import { SlidingIndicator } from "@/components/ui/SlidingIndicator";
 import { ChallengeCard } from "./ChallengeCard";
 
 const TABS: readonly { readonly value: ChallengeScope; readonly label: string }[] = [
@@ -26,7 +27,11 @@ function ChallengeTabBar({
   readonly onNew: () => void;
 }) {
   return (
-    <div className="mt-3 flex rounded-xl border border-hairline bg-void p-1" role="tablist">
+    <div
+      className="relative mt-3 flex rounded-xl border border-hairline bg-void p-1"
+      role="tablist"
+    >
+      <SlidingIndicator index={TABS.findIndex((t) => t.value === tab)} count={TABS.length + 1} />
       {TABS.map((t) => (
         <button
           key={t.value}
@@ -34,7 +39,7 @@ function ChallengeTabBar({
           role="tab"
           aria-selected={tab === t.value}
           onClick={() => onTab(t.value)}
-          className={`flex-1 rounded-lg py-2 text-xs font-semibold transition-colors ${tab === t.value ? "bg-graphite text-ink shadow" : "text-ink-faint hover:text-ink-muted"}`}
+          className={`relative flex-1 rounded-lg py-2 text-xs font-semibold transition-colors motion-reduce:transition-none ${tab === t.value ? "text-ink" : "text-ink-faint hover:text-ink-muted"}`}
         >
           {t.label}
         </button>
@@ -42,7 +47,7 @@ function ChallengeTabBar({
       <button
         type="button"
         onClick={onNew}
-        className="flex flex-1 items-center justify-center gap-1 rounded-lg py-2 text-xs font-bold text-volt hover:bg-volt/10"
+        className="relative flex flex-1 items-center justify-center gap-1 rounded-lg py-2 text-xs font-bold text-volt hover:bg-volt/10"
       >
         <Plus className="h-3.5 w-3.5" /> New
       </button>

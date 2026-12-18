@@ -1,6 +1,8 @@
 "use client";
 
 import { Minus, Plus, Star } from "lucide-react";
+import { SlidingIndicator } from "./SlidingIndicator";
+import { activeIndex } from "./sliding-indicator";
 
 interface Option<T extends string> {
   readonly value: T;
@@ -15,7 +17,14 @@ interface ChoiceProps<T extends string> {
 
 export function Segmented<T extends string>({ options, value, onChange }: ChoiceProps<T>) {
   return (
-    <div className="flex rounded-xl border border-hairline bg-void p-1" role="tablist">
+    <div className="relative flex rounded-xl border border-hairline bg-void p-1" role="tablist">
+      <SlidingIndicator
+        index={activeIndex(
+          options.map((o) => o.value),
+          value,
+        )}
+        count={options.length}
+      />
       {options.map((o) => (
         <button
           key={o.value}
@@ -23,7 +32,7 @@ export function Segmented<T extends string>({ options, value, onChange }: Choice
           role="tab"
           aria-selected={o.value === value}
           onClick={() => onChange(o.value)}
-          className={`flex-1 rounded-lg px-2 py-2 text-xs font-semibold transition-colors ${o.value === value ? "bg-graphite text-ink shadow" : "text-ink-faint hover:text-ink-muted"}`}
+          className={`relative flex-1 rounded-lg px-2 py-2 text-xs font-semibold transition-colors motion-reduce:transition-none ${o.value === value ? "text-ink" : "text-ink-faint hover:text-ink-muted"}`}
         >
           {o.label}
         </button>
