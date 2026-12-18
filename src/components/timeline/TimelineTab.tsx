@@ -113,7 +113,7 @@ function ChatInput({
   return (
     <form
       onSubmit={(e) => void composer.submit(e)}
-      className="mx-4 mt-4 flex items-center gap-2 rounded-2xl border border-hairline bg-graphite/95 p-1.5 shadow-2xl backdrop-blur"
+      className="sticky bottom-[84px] z-10 mx-4 mt-4 flex items-center gap-2 rounded-2xl border border-hairline bg-graphite/95 p-1.5 shadow-2xl backdrop-blur"
     >
       <input
         value={composer.body}
@@ -282,9 +282,9 @@ function TimelineLoaded({
             onToggleReaction={ctrl.actions.toggleReaction}
           />
         )}
+        <div ref={ctrl.endRef} />
       </div>
       {ctrl.filter !== "media" && <ChatInput clubName={club.name} onSend={ctrl.actions.sendChat} />}
-      <div ref={ctrl.endRef} />
     </div>
   );
 }
