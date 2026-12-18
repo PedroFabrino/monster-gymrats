@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { applyOptimisticReactions, settleDesiredReactions } from "./reactions";
+import {
+  applyOptimisticReactions,
+  dropCompletedKinds,
+  dropKind,
+  settleDesiredReactions,
+} from "./reactions";
 
 const reactions = { bolt: ["a", "me"], heart: ["a"], siren: [] };
 
@@ -38,5 +43,32 @@ describe("settleDesiredReactions", () => {
 
   it("returns empty when everything settled", () => {
     expect(settleDesiredReactions(reactions, "me", { bolt: true })).toEqual({});
+  });
+});
+
+describe("dropKind", () => {
+  it("removes only the named kind", () => {
+    expect(dropKind({ bolt: true, heart: false }, "bolt")).toEqual({ heart: false });
+  });
+
+  it("returns the same object when the kind has no intent", () => {
+    const desired = { heart: true };
+    expect(dropKind(desired, "bolt")).toBe(desired);
+  });
+});
+
+describe("dropCompletedKinds", () => {
+  it("drops completed kinds even when the server state mismatches the intent", () => {
+    const next = dropCompletedKinds({ bolt: false, heart: true }, new Set(["bolt"]));
+    expect(next).toEqual({ heart: true });
+  });
+
+  it("keeps pending kinds that have not completed", () => {
+    expect(dropCompletedKinds({ siren: true }, new Set(["bolt"]))).toEqual({ siren: true });
+  });
+
+  it("is a no-op for an empty completed set", () => {
+    const desired = { bolt: true };
+    expect(dropCompletedKinds(desired, new Set())).toBe(desired);
   });
 });

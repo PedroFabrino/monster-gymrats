@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { AnalyticsOutcome } from "./analytics-state";
-import { mergeSettled, type SettledGatewayOutcome } from "./gateway-cache";
+import { cacheIfOk, mergeSettled, type SettledGatewayOutcome } from "./gateway-cache";
+import { useBackgroundErrorReport } from "./useBackgroundErrorReport";
 import { useGatewayCache } from "./GatewayCacheProvider";
 
 export type { SettledGatewayOutcome } from "./gateway-cache";
@@ -17,11 +18,13 @@ export function useGatewayFetch<T>(input: {
   readonly requestKey: string;
   readonly fallbackError: string;
   readonly fetchFn: (signal: AbortSignal) => Promise<AnalyticsOutcome<T>>;
+  readonly onBackgroundError?: ((message: string) => void) | undefined;
 }): SettledGatewayOutcome<T> | null {
-  const { shouldFetch, resourceKey, requestKey, fallbackError, fetchFn } = input;
+  const { shouldFetch, resourceKey, requestKey, fallbackError, fetchFn, onBackgroundError } = input;
   const cache = useGatewayCache();
   const [settled, setSettled] = useState<SettledGatewayOutcome<T> | null>(null);
   const latest = useRef<SettledGatewayOutcome<T> | null>(null);
+  const report = useBackgroundErrorReport(onBackgroundError);
 
   useEffect(() => {
     if (!shouldFetch) return undefined;
@@ -30,9 +33,11 @@ export function useGatewayFetch<T>(input: {
       if (controller.signal.aborted) return;
       const local = latest.current?.key === resourceKey ? latest.current : null;
       const prev = local ?? cache?.get<SettledGatewayOutcome<T>>(resourceKey) ?? null;
-      const merged = mergeSettled(prev, { key: resourceKey, outcome });
+      const next = { key: resourceKey, outcome };
+      const merged = mergeSettled(prev, next);
+      report(resourceKey, outcome, merged !== next);
       latest.current = merged;
-      cache?.set(resourceKey, merged);
+      cacheIfOk(cache, resourceKey, merged);
       setSettled(merged);
     };
     void fetchFn(controller.signal)
@@ -42,7 +47,7 @@ export function useGatewayFetch<T>(input: {
         settle({ ok: false, message: error instanceof Error ? error.message : fallbackError });
       });
     return () => controller.abort();
-  }, [shouldFetch, resourceKey, requestKey, fallbackError, fetchFn, cache]);
+  }, [shouldFetch, resourceKey, requestKey, fallbackError, fetchFn, cache, report]);
 
   if (settled !== null && settled.key === resourceKey) return settled;
   return cache?.get<SettledGatewayOutcome<T>>(resourceKey) ?? null;

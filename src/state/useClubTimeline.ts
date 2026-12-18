@@ -15,9 +15,11 @@ import {
   useClubTimelineInvalidation,
 } from "./ClubGatewayProvider";
 import { activeMemberId } from "./clubs-state";
-import { mergeSettled } from "./gateway-cache";
+import { cacheIfOk, mergeSettled } from "./gateway-cache";
 import { useGatewayCache } from "./GatewayCacheProvider";
 import { clubFeed, type FeedItem } from "./selectors";
+import { useBackgroundErrorReport } from "./useBackgroundErrorReport";
+import { useUi } from "./UiProvider";
 export { useClubTimelineActions } from "./club-timeline-actions";
 
 export type DisplayTimelineItem =
@@ -124,6 +126,13 @@ function useLiveTimelineSubscription(shouldSubscribe: boolean, clubId: string | 
   return { gateway, timelineRevision };
 }
 
+function useTimelineErrorReport() {
+  const { showToast } = useUi();
+  return useBackgroundErrorReport((message) =>
+    showToast(`Couldn't refresh Club Timeline: ${message}`),
+  );
+}
+
 function useLiveTimelineFetch(input: {
   readonly shouldFetch: boolean;
   readonly baseKey: string;
@@ -135,6 +144,7 @@ function useLiveTimelineFetch(input: {
   const cache = useGatewayCache();
   const [local, setLocal] = useState<SettledTimeline | null>(null);
   const latest = useRef<SettledTimeline | null>(null);
+  const report = useTimelineErrorReport();
 
   useEffect(() => {
     if (!shouldFetch || clubId === null) return undefined;
@@ -143,9 +153,11 @@ function useLiveTimelineFetch(input: {
       if (controller.signal.aborted) return;
       const cached = cache?.get<SettledTimeline>(baseKey) ?? null;
       const prev = pickPrev({ local: latest.current, cached, key: baseKey });
-      const merged = mergeSettled(prev, { key: baseKey, outcome });
+      const next = { key: baseKey, outcome };
+      const merged = mergeSettled(prev, next);
+      report(baseKey, outcome, merged !== next);
       latest.current = merged;
-      cache?.set(baseKey, merged);
+      cacheIfOk(cache, baseKey, merged);
       setLiveNowIso(new Date().toISOString());
       setLocal(merged);
     };
@@ -157,7 +169,7 @@ function useLiveTimelineFetch(input: {
         settle({ ok: false, message: "Network error loading Club Timeline" });
       });
     return () => controller.abort();
-  }, [shouldFetch, baseKey, clubId, timelineRevision, gateway, cache]);
+  }, [shouldFetch, baseKey, clubId, timelineRevision, gateway, cache, report]);
 
   const settled = local?.key === baseKey ? local : (cache?.get<SettledTimeline>(baseKey) ?? null);
   return { settled, liveNowIso };

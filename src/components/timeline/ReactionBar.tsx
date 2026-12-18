@@ -1,10 +1,12 @@
 "use client";
 
 import { Heart, MessageCircle, Siren, Zap } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isDisputeActive } from "@/domain/disputes";
 import {
   applyOptimisticReactions,
+  dropCompletedKinds,
+  dropKind,
   settleDesiredReactions,
   type DesiredReactions,
 } from "@/domain/reactions";
@@ -132,9 +134,15 @@ export interface ReactionBarProps {
 function useOptimisticReactions(props: ReactionBarProps, activeId: string) {
   const { dispatch } = useAppState();
   const [desired, setDesired] = useState<DesiredReactions>({});
+  const seqRef = useRef<Partial<Record<ReactionKind, number>>>({});
+  const completedRef = useRef<Set<ReactionKind>>(new Set());
   const reactions = props.checkIn.reactions;
   useEffect(() => {
-    setDesired((prev) => settleDesiredReactions(reactions, activeId, prev));
+    const completed = new Set(completedRef.current);
+    completedRef.current.clear();
+    setDesired((prev) =>
+      dropCompletedKinds(settleDesiredReactions(reactions, activeId, prev), completed),
+    );
   }, [reactions, activeId]);
   const shown = applyOptimisticReactions(reactions, activeId, desired);
   const run = async (kind: ReactionKind) => {
@@ -142,11 +150,14 @@ function useOptimisticReactions(props: ReactionBarProps, activeId: string) {
       dispatch({ type: "toggle_reaction", checkInId: props.checkIn.id, kind });
       return;
     }
+    const mySeq = (seqRef.current[kind] ?? 0) + 1;
+    seqRef.current[kind] = mySeq;
+    completedRef.current.delete(kind);
     setDesired((prev) => ({ ...prev, [kind]: !shown[kind].includes(activeId) }));
     const result = await props.onToggleReaction(kind);
-    if (result === false) {
-      setDesired((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== kind)));
-    }
+    if (seqRef.current[kind] !== mySeq) return;
+    if (result === false) setDesired((prev) => dropKind(prev, kind));
+    else completedRef.current.add(kind);
   };
   return { shown, toggle: (kind: ReactionKind) => void run(kind) };
 }

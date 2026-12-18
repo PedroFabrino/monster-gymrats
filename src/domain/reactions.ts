@@ -41,3 +41,20 @@ export function settleDesiredReactions(
   if (pending.length === keptCount) return desired;
   return Object.fromEntries(pending.map((kind) => [kind, desired[kind]]));
 }
+
+/** Removes one kind's intent; returns the same object when the kind has no intent. */
+export function dropKind(desired: DesiredReactions, kind: ReactionKind): DesiredReactions {
+  if (desired[kind] === undefined) return desired;
+  return Object.fromEntries(Object.entries(desired).filter(([k]) => k !== kind));
+}
+
+/**
+ * Drops intents whose latest request already completed, even when the server ended in another
+ * state (other device or tab); returns the same object when nothing is dropped.
+ */
+export function dropCompletedKinds(
+  desired: DesiredReactions,
+  completed: ReadonlySet<ReactionKind>,
+): DesiredReactions {
+  return KINDS.reduce((acc, kind) => (completed.has(kind) ? dropKind(acc, kind) : acc), desired);
+}
