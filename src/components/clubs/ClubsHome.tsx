@@ -27,7 +27,7 @@ function CommunityBanner() {
   return (
     <button
       type="button"
-      onClick={() => openSheet({ kind: "challenge", challengeId: featured.id })}
+      onClick={() => openSheet({ kind: "challenge", challengeId: featured.id, preview: featured })}
       className="press relative w-full overflow-hidden rounded-2xl border border-volt/30 bg-gradient-to-br from-[#1B2A05] via-carbon to-carbon p-4 text-left"
     >
       <div className="absolute -right-6 -top-10 h-36 w-36 rounded-full bg-volt/20 blur-3xl" />
