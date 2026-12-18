@@ -113,7 +113,7 @@ function ChatInput({
   return (
     <form
       onSubmit={(e) => void composer.submit(e)}
-      className="sticky bottom-[84px] z-10 mx-4 mt-4 flex items-center gap-2 rounded-2xl border border-hairline bg-graphite/95 p-1.5 shadow-2xl backdrop-blur"
+      className="sticky bottom-[calc(max(env(safe-area-inset-bottom),8px)-36px)] z-10 mx-4 mb-[calc(max(env(safe-area-inset-bottom),8px)-36px)] mt-4 flex items-center gap-2 rounded-2xl border border-hairline bg-graphite/95 p-1.5 shadow-2xl backdrop-blur"
     >
       <input
         value={composer.body}
